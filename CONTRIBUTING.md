@@ -44,7 +44,7 @@ git commit -m "test: 7.1 평가 정답의 허용 쪽수 보완"
 git push -u origin Feat/eval-goldset
 ```
 
-4. PR 대상이 develop인지 확인한다. 작업 번호, 변경 이유, 테스트 결과와 미검증 사항을 적는다. 작업 중 develop이 변경되면 작업 브랜치에서 `git fetch origin` 후 `git merge origin/develop`으로 동기화한다. 충돌은 양쪽 작성자가 함께 해결하고 다시 테스트한다.
+4. PR 대상이 develop인지 확인한다. **본문 첫머리에 핵심 변경과 영향을 글머리표 1~3개로 요약한다.** 이어서 작업 번호, 변경 이유, 테스트 결과와 미검증 사항을 적는다. 작업 중 develop이 변경되면 작업 브랜치에서 `git fetch origin` 후 `git merge origin/develop`으로 동기화한다. 충돌은 양쪽 작성자가 함께 해결하고 다시 테스트한다.
 5. 팀원 확인 후 해당 작업만 목록에서 체크해 커밋한다. 병합한 뒤 원격 작업 브랜치를 지우고 로컬에서 아래 순서로 정리한다.
 
 ```powershell
