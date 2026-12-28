@@ -1,6 +1,7 @@
 """LLM을 불러 JSON으로 답을 받고, 걸린 시간을 CSV에 남깁니다."""
 import csv
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -9,10 +10,14 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, ValidationError
 
-from .config import PROJECT_DIR
+from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
+# 짧게 생각하게 할 수 있는 단순한 단계. 근거 확인을 짧게 하면 맞는 근거를 놓쳐서, 판정과 함께 뺐습니다
+FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기"})
+# 지금 짧게 생각하는 단계. .env에 RNGD_FAST=1을 넣으면 화면에서도 켜집니다
+low_steps: frozenset[str] = FAST_STEPS if os.getenv("RNGD_FAST") == "1" else frozenset()
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 
 
@@ -52,11 +57,14 @@ def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
 
 def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[BaseModel], **values) -> BaseModel:
     """형식이 틀리면 한 번 더 부릅니다."""
+    effort = "low" if step in low_steps and model == settings.llm_model else None
+
     def record(message):
-        log_call(step, model, time.perf_counter() - start, message.usage_metadata)
+        log_call(step, f"{model} (low)" if effort else model, time.perf_counter() - start, message.usage_metadata)
         return message.text
 
-    chain = prompt | get_llm(model) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
+    llm = get_llm(model, effort) if effort else get_llm(model)
+    chain = prompt | llm | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
     for attempt in range(2):
         start = time.perf_counter()
         try:

@@ -2,6 +2,7 @@
 
 실행: uv run python -m defense.eval_answers               (우리 방식)
       uv run python -m defense.eval_answers --limit 1     (문제 하나만 먼저 돌려 보기)
+      uv run python -m defense.eval_answers --fast        (판정 말고 단순한 단계만 짧게 생각하기)
       uv run python -m defense.eval_answers --same-docs   (비교군과 같은 문서 3편에서만 찾기)
       uv run python -m defense.eval_answers --baseline    (비교군: 논문을 통째로 넣은 LLM 한 번)
 """
@@ -18,7 +19,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from . import graph, judge
+from . import graph, judge, llm
 from .config import PROJECT_DIR, require_api_key, settings
 from .evidence import find_quote
 from .graph import build_graph, run_config
@@ -168,12 +169,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true", help="논문을 통째로 넣은 LLM을 잽니다")
     parser.add_argument("--same-docs", action="store_true", help="비교군과 같은 문서 3편에서만 찾습니다")
+    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기만 짧게 생각합니다")
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
     require_api_key()
     if args.same_docs:
         graph.RETRY_ROLES = graph.FIRST_ROLES
+    if args.fast and args.baseline:
+        raise SystemExit("--fast는 우리 방식에만 쓸 수 있습니다.")
+    llm.low_steps = llm.FAST_STEPS if args.fast else frozenset()       # .env 설정과 상관없이 옵션으로만 정합니다
     method = "baseline" if args.baseline else "ours-3papers" if args.same_docs else "ours"
+    method += "-fast" if args.fast else ""
 
     items = json.loads(ITEMS_PATH.read_text(encoding="utf-8"))[:args.limit]
     pages, _ = load_all()

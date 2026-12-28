@@ -120,13 +120,16 @@ def judge_claim(question: str, claim: str, docs: list[Document]) -> dict:
 
 
 class Check(BaseModel):
+    reason: str | None = ""
     contradiction: bool
 
 
 check_prompt = ChatPromptTemplate.from_messages([
     ("system", """주장과 근거가 정말 모순인지 확인하세요. 둘이 동시에 참일 수 없을 때만 true입니다.
-조건이나 대상이 다르거나, 표현만 다르거나, 확실하지 않으면 false입니다.
-이 JSON만 출력하세요: {{"contradiction": true}} 또는 {{"contradiction": false}}"""),
+- 같은 대상과 조건을 두고 숫자, 방향, 원인을 다르게 말하면 true입니다.
+- 조건이나 대상이 다르거나, 표현만 다르거나, 확실하지 않으면 false입니다.
+- reason에 주장이 말하는 내용과 근거가 말하는 내용을 한 문장으로 견준 다음, contradiction을 정하세요.
+- 이 JSON만 출력하세요: {{"reason": "비교한 내용", "contradiction": true 또는 false}}"""),
     ("human", "[질문]\n{question}\n\n[주장]\n{claim}\n\n[근거]\n{text}\n\n[근거에서 문제가 된 부분]\n{quote}"),
 ])
 

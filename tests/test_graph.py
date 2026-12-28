@@ -117,6 +117,14 @@ def test_reference_difference_asks_reason_once(monkeypatch):
     assert f.answer()["current"] == 1
 
 
+def test_same_table_in_a_reference_is_checked_in_the_main_paper(monkeypatch):
+    """같은 표가 참고문헌에도 있으면 내 논문을 근거로 삼습니다."""
+    f = Fake(monkeypatch, [("어긋남", 2), "어긋남"])
+    f.answer()
+    assert f.last["verdict"] == "모순" and f.last["findings"][0]["evidence"]["role"] == "main"
+    assert f.roles[-1] == ("main",)
+
+
 def test_found_claims_are_kept_while_missing_ones_are_searched_again(monkeypatch):
     f = Fake(monkeypatch, ["일치"], claims=2, enough=[True, False, True])
     f.answer()
