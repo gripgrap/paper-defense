@@ -53,11 +53,33 @@ git pull --ff-only origin develop
 git branch -d Feat/eval-goldset
 ```
 
+## 코드 작성과 이름 규칙
+
+새 파일과 수정한 부분에 적용한다. 기존 공개 필드나 파일을 일괄 변경하지 않는다.
+
+| 대상 | 규칙 | 예시 |
+|---|---|---|
+| Python | 공백 4칸, 모듈·함수·변수는 snake_case, 클래스는 PascalCase, 상수는 UPPER_SNAKE_CASE | `judge_claim`, `Paper`, `MAX_RETRIES` |
+| JavaScript | 공백 2칸, 함수·변수는 camelCase, 기본 const, 재할당 시 let | `sessionId`, `renderReport()` |
+| HTML·CSS | id와 클래스는 kebab-case, 사용자 입력과 논문 인용은 textContent로 표시 | `main-title` |
+| API·데이터 | JSON 키는 snake_case, URL은 소문자 명사, 경로 변수는 snake_case | `/sessions/{session_id}/answers`, `paper_id` |
+| 테스트 | 파일은 test_모듈명.py, 함수는 test_조건_기대결과 | `test_empty_answer_returns_error` |
+
+Python의 새 공개 함수에는 매개변수와 반환 타입을 적는다. 파일은 UTF-8로 저장한다. JS 내부 변수로 변환하더라도 전송하는 키와 기존 CSV 열 이름은 유지한다.
+
+## 검증과 AI 협업
+
+Codex와 Claude Code 공통 지침은 [AGENTS.md](AGENTS.md)에서만 수정한다. CLAUDE.md는 이 파일을 불러온다.
+
+- PR 전에는 `uv sync --locked` 후 `uv run pytest -q -m "not integration" --strict-markers`를 실행한다. CI 실패 시 실패한 단계와 로그를 확인하고 같은 브랜치에 수정한다.
+- PDF가 필요한 테스트에는 `@pytest.mark.integration`을 붙인다. README의 논문 준비 단계를 실행한 뒤 `uv run pytest -q -m integration -rs`로 확인한다. 건너뛴 테스트는 통과로 기록하지 않는다.
+- PR 리뷰에서 이름 규칙과 수정 범위를 확인한다. CI는 Python 문법과 테스트를 확인하며 네이밍은 사람이 검토한다.
+
 ## 작업 경계와 공통 규칙
 
 - 평가 담당은 data의 평가 JSON과 eval_*.py, 서버 담당은 config.py와 llm.py, 서비스 담당은 graph.py, judge.py, retrieval.py를 우선 관리한다. api.py와 static의 요청·응답 수정은 양쪽 담당자가 함께 확인한다.
 - FastAPI의 /docs에서 요청과 응답을 확인한다. 판정 문자열, 쪽수 기준, CSV 열, 모델 설정, 색인 형식 변경 시 영향받는 테스트와 문서를 같은 PR에서 갱신한다. 임베딩이나 청킹 변경 시 색인을 다시 만든다.
-- Python 파일·함수·변수는 snake_case, 클래스는 PascalCase, 상수는 UPPER_SNAKE_CASE로 쓴다. 커밋은 feat, fix, test, docs, chore 중 하나와 작업 번호 및 변경 내용을 기록한다. 의존성 변경은 pyproject.toml과 uv.lock을 함께 검토한다.
+- 커밋은 feat, fix, test, docs, chore 중 하나와 작업 번호 및 변경 내용을 기록한다. 의존성 변경은 pyproject.toml과 uv.lock을 함께 검토한다.
 - AI에는 작업 한 건과 수정 가능 파일을 지정한다. 생성된 diff와 테스트 결과를 사람이 검토한다. 점수를 높이려고 정답을 프롬프트에 넣거나 검증 기준을 낮추지 않는다.
 - .env, SSH 키, personal/, 논문 원본, 벡터 DB, 원시 로그는 커밋하지 않는다. 공유할 결과는 비밀값과 개인정보를 제거한 요약으로 docs에 남긴다.
 - 매일 시작할 때 담당과 충돌 가능 파일을 공유하고 끝날 때 결과와 막힌 점을 기록한다. 시연 전 질문 생성부터 재답변과 보고서까지 확인한다.
