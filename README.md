@@ -61,3 +61,7 @@ uv run python -m defense.check_flow     # 8. 답변 고치기, 앞선 답변, �
 - 처음 `build_index`를 실행하면 Docling이 Hugging Face에서 모델을 내려받고 174쪽을 읽습니다. 읽은 결과는 `data/parsed`에 남아서 두 번째부터는 바로 끝납니다. 논문을 새로 읽으려면 그 폴더를 지우세요.
 - 그림과 수식의 내용은 읽지 않습니다.
 - 근거를 못 찾은 주장이 하나라도 남으면 답변 전체를 `근거 없음`으로 판정합니다.
+
+## 팀 작업
+
+[진행 현황](docs/STATUS.md)에서 오늘 할 일을 확인하고 [협업안](CONTRIBUTING.md)에 따라 develop에서 작업 브랜치를 만듭니다.

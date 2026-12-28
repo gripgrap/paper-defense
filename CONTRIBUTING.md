@@ -1,0 +1,63 @@
+# 논문 디펜스 심문관 협업안
+
+12월 28일 팀 논의용 초안. 5차시 Git 강의 11~19, 35~38, 46~50쪽과 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)을 기준으로 한다. 오늘의 우선순위와 담당은 [진행 현황](docs/STATUS.md)에서 확인한다.
+
+## 저장소 개설과 첫 배포
+
+형상관리 담당자 한 명이 개인 계정에 비공개 저장소 `paper-defense`를 만들고 나머지 두 명을 Collaborators로 초대한다. 공동 소유와 장기 운영이 필요해지면 조직 전환을 검토한다. 최초 이력은 한 명만 올리고 나머지는 같은 저장소를 clone한다.
+
+아래 명령은 이 로컬 이력을 팀의 시작점으로 채택하고 **빈 원격**을 만들었을 때만 형상관리 담당자가 실행한다. GitHub에서 README, 라이선스, gitignore를 자동 생성하지 않는다.
+
+```powershell
+git remote add origin https://github.com/OWNER/paper-defense.git
+git push -u origin main
+git push -u origin develop
+```
+
+OWNER를 실제 소유자 ID로 바꾼다. GitHub Settings에서 기본 브랜치를 develop으로 바꾸고 팀원에게 주소를 공유한다. 이미 팀 저장소에 커밋이 있다면 별도 폴더에 clone하고 필요한 변경만 작업 브랜치로 옮긴다. 기존 이력을 강제로 덮어쓰지 않는다.
+
+## 브랜치 운영
+
+| 브랜치 | 용도 | 병합 조건 |
+|---|---|---|
+| main | 초기 기준본과 검증한 시연 버전 | 형상관리 담당자가 develop에서 PR을 열고 전체 흐름 확인 후 merge commit으로 병합 |
+| develop | 기본 브랜치와 기능 통합 | 작업 PR에 작성자 외 1명이 확인하고 테스트를 통과하면 병합 |
+| Feat/기능명 | 작은 작업 하나 | 최신 develop에서 만들고 develop으로 PR 후 삭제 |
+
+초기 등록 이후 main과 develop 직접 push, 강제 push 금지. 브랜치 이름은 대소문자를 지켜 `Feat/eval-goldset`, `Feat/npu-probe`, `Feat/evidence-panel`처럼 쓴다. 보호 설정이 가능한 요금제에서는 두 브랜치에 PR 필수, 승인 1명, 강제 push 및 삭제 금지를 설정한다. 무료 비공개 저장소에서는 팀이 PR 기록으로 확인한다.
+
+## 매 작업 순서
+
+1. [PRD](tasks/prd-논문디펜스심문관.md)와 작업 번호를 확인하고 담당 파일을 공유한다. 기획 변경은 먼저 합의한다.
+2. Python 3.12와 uv를 사용한다. 최초 설치는 `uv sync --locked`로 한다. .env가 없을 때만 .env.example을 복사하고 개인 키를 로컬에서 입력한다.
+3. 예시처럼 본인 작업에 맞춰 브랜치와 파일명을 바꾼다.
+
+```powershell
+git switch develop
+git pull --ff-only origin develop
+git switch -c Feat/eval-goldset
+# 원문을 확인한 뒤 합의한 항목만 수정
+uv run --locked pytest -q
+git add -- data/eval_answers.json
+git diff --cached
+git commit -m "test: 7.1 평가 정답의 허용 쪽수 보완"
+git push -u origin Feat/eval-goldset
+```
+
+4. PR 대상이 develop인지 확인한다. 작업 번호, 변경 이유, 테스트 결과와 미검증 사항을 적는다. 작업 중 develop이 변경되면 작업 브랜치에서 `git fetch origin` 후 `git merge origin/develop`으로 동기화한다. 충돌은 양쪽 작성자가 함께 해결하고 다시 테스트한다.
+5. 팀원 확인 후 해당 작업만 목록에서 체크해 커밋한다. 병합한 뒤 원격 작업 브랜치를 지우고 로컬에서 아래 순서로 정리한다.
+
+```powershell
+git switch develop
+git pull --ff-only origin develop
+git branch -d Feat/eval-goldset
+```
+
+## 작업 경계와 공통 규칙
+
+- 평가 담당은 data의 평가 JSON과 eval_*.py, 서버 담당은 config.py와 llm.py, 서비스 담당은 graph.py, judge.py, retrieval.py를 우선 관리한다. api.py와 static의 요청·응답 수정은 양쪽 담당자가 함께 확인한다.
+- FastAPI의 /docs에서 요청과 응답을 확인한다. 판정 문자열, 쪽수 기준, CSV 열, 모델 설정, 색인 형식 변경 시 영향받는 테스트와 문서를 같은 PR에서 갱신한다. 임베딩이나 청킹 변경 시 색인을 다시 만든다.
+- Python 파일·함수·변수는 snake_case, 클래스는 PascalCase, 상수는 UPPER_SNAKE_CASE로 쓴다. 커밋은 feat, fix, test, docs, chore 중 하나와 작업 번호 및 변경 내용을 기록한다. 의존성 변경은 pyproject.toml과 uv.lock을 함께 검토한다.
+- AI에는 작업 한 건과 수정 가능 파일을 지정한다. 생성된 diff와 테스트 결과를 사람이 검토한다. 점수를 높이려고 정답을 프롬프트에 넣거나 검증 기준을 낮추지 않는다.
+- .env, SSH 키, personal/, 논문 원본, 벡터 DB, 원시 로그는 커밋하지 않는다. 공유할 결과는 비밀값과 개인정보를 제거한 요약으로 docs에 남긴다.
+- 매일 시작할 때 담당과 충돌 가능 파일을 공유하고 끝날 때 결과와 막힌 점을 기록한다. 시연 전 질문 생성부터 재답변과 보고서까지 확인한다.
