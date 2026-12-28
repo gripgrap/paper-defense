@@ -37,6 +37,7 @@ def test_printed_page_and_stop_at_references():
     assert [(p.metadata["page"], p.page_content) for p in pages] == [(1, "body")]
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_evidence_is_on_the_expected_printed_page(loaded):
     _, chunks = loaded
@@ -46,12 +47,14 @@ def test_evidence_is_on_the_expected_printed_page(loaded):
         assert pages & set(item["pages"]), item["question"]
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_table_rows_stay_together(loaded):
     _, chunks = loaded
     assert any(c.metadata["page"] == 46 and "| Full | 78.8 |" in c.page_content for c in chunks)
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_chunk_ids_are_unique_and_every_paper_is_indexed(loaded):
     _, chunks = loaded
@@ -60,6 +63,7 @@ def test_chunk_ids_are_unique_and_every_paper_is_indexed(loaded):
     assert {c.metadata["paper_id"] for c in chunks} == {p.id for p in PAPERS}
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_last_page_is_before_the_bibliography(loaded):
     pages, _ = loaded
@@ -73,6 +77,8 @@ def test_quote_is_shown_as_written_in_the_paper():
     assert find_quote("the result-is 80.0 on the test", text) == ""
 
 
+@pytest.mark.integration
+@needs_parsed
 def test_table_split_from_its_caption_keeps_the_table_number(loaded):
     from defense.evidence import to_evidence
     chunk = next(c for c in loaded[1] if c.metadata["paper_id"] == "chen2018" and c.metadata["page"] == 45
