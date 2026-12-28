@@ -1,0 +1,63 @@
+"""진단 보고서를 만듭니다."""
+from .evidence import location
+from .judge import CONTRADICTION, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
+
+FIXED = "고쳐서 일치"
+FIRST_TRY = "처음부터 일치"
+_TAGS = {CONTRADICTION: "모순이 남음", REFERENCE_DIFFERS: REFERENCE_DIFFERS, NO_EVIDENCE: NO_EVIDENCE}
+_ORDER = ["모순이 남음", REFERENCE_DIFFERS, NO_EVIDENCE, FIXED, FIRST_TRY]     # 급한 것부터
+
+
+def describe_turn(turn: dict) -> list[str]:
+    lines = [f"판정: {turn['verdict']}"]
+    for f in turn["findings"]:
+        lines.append(f"- 주장: {f['claim']} ({f['relation']})")
+        if f["evidence"]:
+            lines.append(f"  - {location(f['evidence'])}: “{f['evidence']['quote']}”")
+            if f["reason"]:
+                lines.append(f"  - {f['reason']}")
+    if turn["note"]:
+        lines.append(f"- {turn['note']}")
+    return lines
+
+
+def _locations(turns: list[dict]) -> list[str]:
+    found = [location(f["evidence"]) for turn in turns for f in turn["findings"] if f["evidence"]]
+    return list(dict.fromkeys(found))
+
+
+def report_items(history: list[dict]) -> list[dict]:
+    items = []
+    for number, item in enumerate(history, 1):
+        first, last = item["turns"][0], item["turns"][-1]
+        tag = _TAGS.get(last["verdict"]) or (FIRST_TRY if len(item["turns"]) == 1 else FIXED)
+        items.append({"number": number, "topic": item["topic"], "question": item["question"], "tag": tag,
+                      "first_answer": first["answer"], "locations": _locations(item["turns"]),
+                      "advice": item.get("advice", ""), "partial": last["partial"]})
+    return sorted(items, key=lambda i: _ORDER.index(i["tag"]))
+
+
+def needs_work(item: dict) -> bool:
+    return item["tag"] not in (FIXED, FIRST_TRY)
+
+
+def make_report(history: list[dict]) -> str:
+    items = report_items(history)
+    lines = ["# 진단 보고서", "", f"답변 {len(items)}개 중 {sum(map(needs_work, items))}개를 더 준비해야 합니다.", ""]
+    for i in items:
+        lines += [f"## {i['topic']}: {i['tag']}", "", f"**질문:** {i['question']}", "",
+                  f"**처음 답변:** {i['first_answer']}", "",
+                  f"**근거 위치:** {', '.join(i['locations']) or '뒷받침하는 문장을 찾지 못함'}", ""]
+        if i["partial"]:
+            lines += ["중요한 내용만 확인했습니다. 답변의 나머지는 직접 확인하세요.", ""]
+        if i["tag"] != FIRST_TRY:
+            lines += [f"**이렇게 답하세요:** {i['advice']}", ""]
+    lines += ["# 심문 기록", ""]
+    for number, item in enumerate(history, 1):
+        lines += [f"## {number}. {item['question']}", ""]
+        for n, turn in enumerate(item["turns"]):
+            if n:
+                lines += [f"**심문관:** {turn['prompt']}", ""]
+            lines += [f"**{'처음 답변' if n == 0 else f'다시 한 답변 {n}'}:** {turn['answer']}", ""]
+            lines += describe_turn(turn) + [""]
+    return "\n".join(lines)

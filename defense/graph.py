@@ -1,0 +1,246 @@
+"""질문 -> 답변 -> 근거 검색 -> 근거 확인 -> 판정 -> 재질문 흐름 (LangGraph)."""
+import time
+from typing import TypedDict
+
+from langchain_core.documents import Document
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+from . import judge, questions
+from .config import settings
+from .evidence import location
+from .llm import log_call
+from .retrieval import search
+
+MAX_RETRIES = 2         # 근거를 못 찾았을 때 다시 찾는 횟수
+MAX_FOLLOW_UPS = 2      # 모순일 때 다시 묻는 횟수
+FIRST_ROLES = ("main", "core")             # 처음 찾을 때 보는 글
+RETRY_ROLES = ("main", "core", "extra")    # 다시 찾을 때는 추가 참고문헌까지 봅니다
+MIN_MAIN_DOCS = 2       # 판정에 쓰는 글 4개 가운데 내 논문에서 꼭 넣는 수
+
+
+class State(TypedDict, total=False):
+    weak_points: list[dict]     # 질문 5개
+    current: int                # 지금 묻는 질문 번호 (0부터)
+    prompt: str                 # 화면에 보여 줄 질문이나 재질문
+    answer: str
+    claims: list[dict]          # 주장, 써 본 검색어, 찾은 글, 근거가 충분한지, 대조한 결과
+    more_claims: bool           # 확인하지 못하고 남긴 주장이 있는지
+    findings: list[dict]        # 주장별 결과와 근거
+    verdict: str
+    note: str
+    rechecked: bool             # 두 번째 모델이 다시 봤는지
+    retries: int
+    follow_ups: int
+    turns: list[dict]           # 지금 질문에서 주고받은 답변과 판정
+    history: list[dict]         # 끝난 질문들
+
+
+def make_questions(state: State) -> dict:
+    # 틀린 질문만 다시 연습할 때는 질문을 받아서 시작합니다
+    weak_points = state.get("weak_points") or questions.make_questions()
+    return {"weak_points": weak_points, "current": 0, "prompt": weak_points[0]["question"],
+            "follow_ups": 0, "turns": [], "history": []}
+
+
+def ask(state: State) -> dict:
+    answer = interrupt({"number": state["current"] + 1, "total": len(state["weak_points"]),
+                        "question": state["prompt"], "follow_ups": state["follow_ups"],
+                        "last_turn": state["turns"][-1] if state["turns"] else None,
+                        "last_result": state["history"][-1] if state["history"] else None})
+    return {"answer": answer, "retries": 0, "findings": [], "verdict": "", "note": "", "rechecked": False}
+
+
+def extract(state: State) -> dict:
+    # 재질문에 대한 답도 무엇에 대한 답인지 알 수 있게 원래 질문을 함께 줍니다
+    original = state["weak_points"][state["current"]]["question"]
+    question = original if state["prompt"] == original else f"{original}\n(다시 물은 말) {state['prompt']}"
+    claims, more = judge.extract_claims(question, state["answer"])
+    return {"more_claims": more, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
+                                             "finding": None} for c in claims]}
+
+
+def _earlier_answers(state: State) -> list[Document]:
+    """끝난 질문의 마지막 답변. 모든 주장이 논문과 맞는다고 확인된 답변만 기준으로 씁니다."""
+    return [Document(page_content=item["turns"][-1]["answer"], metadata={
+                "role": "history", "title": f"{i}번 질문에 한 답변", "chunk_id": f"answer-{i}"})
+            for i, item in enumerate(state["history"], 1) if item["turns"][-1]["verdict"] == judge.SUPPORTED and not item["turns"][-1]["partial"]]
+
+
+def _pick(ranked: list[Document]) -> list[Document]:
+    """점수 순서로 고르되, 참고문헌만 남아 내 논문을 못 보는 일이 없게 합니다."""
+    main = [d for d in ranked if d.metadata["role"] == "main"][:MIN_MAIN_DOCS]
+    others = [d for d in ranked if d not in main][:settings.default_k - len(main)]
+    return [d for d in ranked if d in main or d in others]
+
+
+def retrieve(state: State) -> dict:
+    """근거가 충분하지 않은 주장만 검색합니다."""
+    roles = FIRST_ROLES if state["retries"] == 0 else RETRY_ROLES
+    claims = []
+    for item in state["claims"]:
+        if not item["enough"]:
+            start = time.perf_counter()
+            found = _pick([doc for doc, _ in search(item["queries"][-1], k=settings.rerank_candidates, roles=roles)])
+            log_call("검색", settings.reranker_model, time.perf_counter() - start)
+            # 앞에서 찾은 글도 남겨 두고 함께 봅니다
+            seen = {doc.metadata["chunk_id"] for doc in item["docs"]}
+            item = {**item, "docs": item["docs"] + [d for d in found if d.metadata["chunk_id"] not in seen]}
+        claims.append(item)
+    return {"claims": claims}
+
+
+def grade(state: State) -> dict:
+    """찾은 글로 주장을 가릴 수 있는지 확인합니다."""
+    earlier = _earlier_answers(state)
+    return {"claims": [c if c["enough"] else
+                       {**c, "enough": judge.has_enough_evidence(c["claim"], c["docs"] + earlier)}
+                       for c in state["claims"]]}
+
+
+def after_grade(state: State) -> str:
+    if state["retries"] < MAX_RETRIES and not all(c["enough"] for c in state["claims"]):
+        return "rewrite"
+    return "judge_claims"
+
+
+def rewrite(state: State) -> dict:
+    claims = [c if c["enough"] else {**c, "queries": c["queries"] + [judge.rewrite_query(c["claim"], c["queries"])]}
+              for c in state["claims"]]
+    return {"claims": claims, "retries": state["retries"] + 1}
+
+
+def judge_claims(state: State) -> dict:
+    """근거가 충분한 주장만 대조합니다. 대조해도 가릴 수 없으면 다시 찾을 수 있게 표시합니다."""
+    question = state["weak_points"][state["current"]]["question"]
+    earlier = _earlier_answers(state)
+    findings, claims = [], []
+    for c in state["claims"]:
+        finding = c["finding"] or judge.judge_claim(question, c["claim"], c["docs"] + earlier if c["enough"] else [])
+        findings.append(finding)
+        decided = finding["relation"] != "없음"
+        claims.append({**c, "enough": decided, "finding": finding if decided else None})
+    return {"claims": claims, "findings": findings, "verdict": judge.decide(findings)}
+
+
+def after_judge(state: State) -> str:
+    if state["verdict"] == judge.CONTRADICTION:
+        return "recheck"
+    if state["verdict"] == judge.NO_EVIDENCE and state["claims"] and state["retries"] < MAX_RETRIES:
+        return "rewrite"
+    return "record"
+
+
+def recheck(state: State) -> dict:
+    question = state["weak_points"][state["current"]]["question"]
+    findings, note = [], ""
+    for f in state["findings"]:
+        if f["relation"] == "어긋남" and f["evidence"]["role"] in ("main", "history") \
+                and not judge.confirm_contradiction(question, f):
+            f = {**f, "relation": "없음"}
+            note = "두 모델의 판단이 달라 모순으로 보지 않았습니다. 근거를 직접 확인해 보세요."
+        findings.append(f)
+    return {"findings": findings, "verdict": judge.decide(findings), "note": note, "rechecked": True}
+
+
+def _trace(state: State) -> list[str]:
+    """화면의 '이렇게 확인했습니다'에 보여 줄 과정."""
+    if not state["claims"]:
+        return ["답변에서 확인할 주장을 찾지 못함"]
+    steps = [f"답변에서 주장 {len(state['claims'])}개를 뽑음", "논문에서 관련 문장을 검색"]
+    if state["retries"]:
+        steps.append(f"근거가 부족해 검색어를 바꿔 {state['retries']}번 더 검색")
+    if state["rechecked"]:
+        steps += ["문장과 주장을 비교해 모순으로 판정", "두 번째 모델이 같은 근거로 다시 확인"]
+    if not state["rechecked"] or state["verdict"] != judge.CONTRADICTION:
+        steps.append(f"{state['verdict']}으로 판정" if state["verdict"] == judge.NO_EVIDENCE
+                     else f"문장과 주장을 비교해 {state['verdict']}로 판정")
+    return steps
+
+
+def record(state: State) -> dict:
+    note = state["note"] or ("답변에서 논문으로 확인할 주장을 찾지 못했습니다." if not state["claims"] else "")
+    if state["more_claims"]:
+        note = f"{note} 답변에 확인할 내용이 많아 중요한 {judge.MAX_CLAIMS}가지만 확인했습니다.".strip()
+    turn = {"prompt": state["prompt"], "answer": state["answer"], "verdict": state["verdict"] or judge.NO_EVIDENCE,
+            "findings": state["findings"], "note": note, "partial": state["more_claims"], "trace": _trace(state)}
+    return {"turns": state["turns"] + [turn], "verdict": turn["verdict"]}
+
+
+def after_record(state: State) -> str:
+    # 모순은 최대 2회, 참고문헌과만 다르면 이유를 한 번만 묻습니다
+    limit = {judge.CONTRADICTION: MAX_FOLLOW_UPS, judge.REFERENCE_DIFFERS: 1}.get(state["verdict"], 0)
+    return "follow_up" if state["follow_ups"] < limit else "next_question"
+
+
+def follow_up(state: State) -> dict:
+    """재질문의 쪽수와 인용문은 코드가 붙입니다."""
+    against = [f for f in state["findings"] if f["relation"] == "어긋남"]
+    if state["verdict"] == judge.CONTRADICTION:     # 참고문헌보다 내 논문·앞선 답변과의 모순을 먼저 묻습니다
+        against = [f for f in against if f["evidence"]["role"] in ("main", "history")]
+    finding = against[0]
+    where, quote = location(finding["evidence"]), finding["evidence"]["quote"]
+    if state["verdict"] == judge.CONTRADICTION:
+        text = f"{where}의 “{quote}”와 어긋납니다. {finding['reason']} 어느 쪽이 맞습니까?"
+    else:
+        text = f"{where}에는 “{quote}”라고 나옵니다. 답변과 다른 이유를 설명해 주시겠습니까?"
+    return {"prompt": text, "follow_ups": state["follow_ups"] + 1}
+
+
+def next_question(state: State) -> dict:
+    point = state["weak_points"][state["current"]]
+    history = state["history"] + [{**point, "turns": state["turns"]}]
+    current = state["current"] + 1
+    update = {"history": history, "current": current, "follow_ups": 0, "turns": []}
+    if current < len(state["weak_points"]):
+        update["prompt"] = state["weak_points"][current]["question"]
+    return update
+
+
+def after_next(state: State) -> str:
+    return "ask" if state["current"] < len(state["weak_points"]) else "write_advice"
+
+
+def write_advice(state: State) -> dict:
+    """보고서의 '이렇게 답하세요'를 만듭니다."""
+    return {"history": [{**item, "advice": judge.make_advice(item["question"], item["turns"])}
+                        for item in state["history"]]}
+
+
+def restart_question(graph, config: dict, number: int) -> None:
+    """지금 묻는 질문이나 방금 끝난 질문을 처음부터 다시 묻습니다."""
+    state = graph.get_state(config).values
+    current = number - 1
+    if current not in (state["current"], state["current"] - 1) or not 0 <= current < len(state["weak_points"]):
+        raise ValueError("지금 질문이나 방금 끝난 질문만 다시 할 수 있습니다.")
+    graph.update_state(config, {"current": current, "history": state["history"][:current], "turns": [],
+                                "follow_ups": 0, "prompt": state["weak_points"][current]["question"]},
+                       as_node="next_question")
+    graph.invoke(None, config)
+
+
+def build_graph(checkpointer=None):
+    graph = StateGraph(State)
+    for node in (make_questions, ask, extract, retrieve, grade, rewrite, judge_claims, recheck, record, follow_up, next_question,
+                 write_advice):
+        graph.add_node(node.__name__, node)
+    graph.add_edge(START, "make_questions")
+    graph.add_edge("make_questions", "ask")
+    graph.add_edge("ask", "extract")
+    graph.add_edge("extract", "retrieve")
+    graph.add_edge("retrieve", "grade")
+    graph.add_conditional_edges("grade", after_grade, ["rewrite", "judge_claims"])
+    graph.add_edge("rewrite", "retrieve")
+    graph.add_conditional_edges("judge_claims", after_judge, ["recheck", "rewrite", "record"])
+    graph.add_edge("recheck", "record")
+    graph.add_conditional_edges("record", after_record, ["follow_up", "next_question"])
+    graph.add_edge("follow_up", "ask")
+    graph.add_conditional_edges("next_question", after_next, ["ask", "write_advice"])
+    graph.add_edge("write_advice", END)
+    return graph.compile(checkpointer=checkpointer or InMemorySaver())
+
+
+def run_config(session_id: str) -> dict:
+    # 답변 한 번에 거치는 단계는 최대 20개쯤이지만 여유를 둡니다
+    return {"configurable": {"thread_id": session_id}, "recursion_limit": 50}

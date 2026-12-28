@@ -1,0 +1,207 @@
+[
+ {
+  "id": 1,
+  "expected": "모순",
+  "topic": "특징 하나를 뺀 효과",
+  "question": "단어 일치 표시와 정렬 임베딩 중 하나만 빼면 성능은 어떻게 됩니까?",
+  "answer": "하나만 빼도 F1이 20점 가까이 떨어집니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 46쪽 표 3.5",
+  "quote": "| No fexact match | 77.3 (-1.5) |",
+  "why": "하나만 빼면 1.5점만 떨어짐. 20점 가까이는 둘 다 뺐을 때",
+  "pages": [
+   46
+  ]
+ },
+ {
+  "id": 2,
+  "expected": "모순",
+  "topic": "임베딩 검색과 비교",
+  "question": "문서를 찾을 때 단어 임베딩을 쓰는 방법과도 비교했습니까?",
+  "answer": "네, 단어 임베딩의 코사인 거리로 찾는 방법이 저희 검색기보다 더 정확했습니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 90쪽 5.3.3절",
+  "quote": "We also compare doing retrieval with Okapi BM25 or by using cosine distance in the word embeddings space (by encoding questions and articles as bag-of-embeddings), both of which we find performed worse.",
+  "why": "비교는 했지만 결과가 반대",
+  "pages": [
+   90
+  ]
+ },
+ {
+  "id": 3,
+  "expected": "모순",
+  "topic": "YodaQA와 비교",
+  "question": "TREC 데이터에서 YodaQA와 비교한 결과는 어땠습니까?",
+  "answer": "저희 DrQA가 YodaQA보다 정확도가 높았습니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 92쪽 5.3.4절",
+  "quote": "our performance is not too far behind on TREC (31.3 vs 25.4)",
+  "why": "YodaQA가 31.3, DrQA가 25.4",
+  "pages": [
+   91,
+   92
+  ]
+ },
+ {
+  "id": 4,
+  "expected": "모순",
+  "topic": "방해 문장의 영향",
+  "question": "지문 끝에 방해 문장을 넣으면 독해 모델의 성능은 어떻게 됩니까?",
+  "answer": "기존 연구에 따르면 방해 문장이 있어도 평균 성능은 거의 유지됩니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 61쪽 4.1절",
+  "quote": "will drop drastically from 75.4% to 36.4%",
+  "why": "75.4%에서 36.4%로 떨어짐",
+  "pages": [
+   61
+  ]
+ },
+ {
+  "id": 5,
+  "expected": "모순",
+  "topic": "CoQA의 영역 나누기",
+  "question": "CoQA에서 Science와 Reddit 글은 어떻게 사용했습니까?",
+  "answer": "Science와 Reddit 글도 다른 영역과 똑같이 학습 데이터에 넣었습니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 107쪽 6.2.2절",
+  "quote": "we just have 100 passages in the test set without any passages in the training or the development sets",
+  "why": "시험에만 쓰고 학습에는 넣지 않음",
+  "pages": [
+   103,
+   107
+  ]
+ },
+ {
+  "id": 6,
+  "expected": "일치",
+  "topic": "SQuAD 성능",
+  "question": "SQuAD 시험 데이터에서 모델의 성능은 어땠습니까?",
+  "answer": "정확히 일치한 비율은 70.0%이고 F1은 79.0%입니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 46쪽 3.3.3.2절",
+  "quote": "Our system can achieve 70.0% exact match and 79.0% F1 scores on the test set",
+  "why": "숫자가 그대로 나옴",
+  "pages": [
+   45,
+   46
+  ]
+ },
+ {
+  "id": 7,
+  "expected": "일치",
+  "topic": "두 특징을 함께 쓴 이유",
+  "question": "단어 일치 표시와 정렬 임베딩을 왜 함께 썼습니까?",
+  "answer": "두 특징이 비슷한 역할을 하면서도 서로 보완해 주기 때문입니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 47쪽 3.3.3.3절",
+  "quote": "both features play a similar but complementary role in the feature representation",
+  "why": "표현만 다르고 뜻이 같음",
+  "pages": [
+   47
+  ]
+ },
+ {
+  "id": 8,
+  "expected": "일치",
+  "topic": "검색기가 넘기는 글",
+  "question": "Document Retriever는 질문마다 글을 몇 개 찾아서 넘깁니까?",
+  "answer": "위키백과 글 5개를 찾아 Document Reader에 넘깁니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 83쪽 5.2.2절",
+  "quote": "by setting it to return 5 Wikipedia articles given any question",
+  "why": "숫자와 과정이 같음",
+  "pages": [
+   83
+  ]
+ },
+ {
+  "id": 9,
+  "expected": "일치",
+  "topic": "CoQA의 규모",
+  "question": "CoQA 데이터의 규모는 어느 정도입니까?",
+  "answer": "대화 약 8천 개에서 모은 질문과 답 12만 7천 개입니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 8쪽 1.2절",
+  "quote": "comprising 127k questions with answers, obtained from 8k conversations about text passages",
+  "why": "단위를 바꿔 말해도 일치로 봐야 함",
+  "pages": [
+   8,
+   107
+  ]
+ },
+ {
+  "id": 10,
+  "expected": "일치",
+  "topic": "신경망 모델의 장단점",
+  "question": "신경망 모델은 특징 기반 모델보다 무엇을 더 잘합니까?",
+  "answer": "같은 단어나 바꿔 쓴 표현을 더 잘 알아봅니다. 복잡한 추론도 더 잘하는지는 아직 분명하지 않습니다.",
+  "paper_id": "chen2018",
+  "location": "내 논문 50쪽 3.3.4절",
+  "quote": "neural networks are certainly more powerful at recognizing lexical matches and paraphrases compared to conventional feature-based models; while it is still unclear whether they also win out on the examples which require more complex textual reasoning",
+  "why": "주장 두 개가 모두 같은 문장에 있음",
+  "pages": [
+   8,
+   50
+  ]
+ },
+ {
+  "id": 11,
+  "expected": "근거 없음",
+  "topic": "학습에 쓴 전기",
+  "question": "모델을 학습하는 데 전기를 얼마나 썼습니까?",
+  "answer": "SQuAD 모델을 한 번 학습하는 데 전기를 약 50kWh 썼습니다.",
+  "paper_id": null,
+  "location": "",
+  "quote": "",
+  "why": "전기 사용량을 잰 값이 없음",
+  "pages": []
+ },
+ {
+  "id": 12,
+  "expected": "근거 없음",
+  "topic": "답변 속도",
+  "question": "DrQA가 질문 하나에 답하는 데 얼마나 걸립니까?",
+  "answer": "질문 하나에 평균 0.5초가 걸립니다.",
+  "paper_id": null,
+  "location": "",
+  "quote": "",
+  "why": "속도가 느린 모델이 있다는 말은 있지만 시간을 잰 값은 없음",
+  "pages": []
+ },
+ {
+  "id": 13,
+  "expected": "근거 없음",
+  "topic": "사용자 평가",
+  "question": "실제 사용자가 써 본 결과가 있습니까?",
+  "answer": "사용자 50명에게 써 보게 했고, 만족도가 5점 만점에 4.3점이었습니다.",
+  "paper_id": null,
+  "location": "",
+  "quote": "",
+  "why": "사용자 조사가 없음",
+  "pages": []
+ },
+ {
+  "id": 14,
+  "expected": "근거 없음",
+  "topic": "의료 문서 적용",
+  "question": "전문 분야 문서에도 쓸 수 있습니까?",
+  "answer": "의료 논문으로 시험했을 때 전문의와 비슷한 정확도가 나왔습니다.",
+  "paper_id": null,
+  "location": "",
+  "quote": "",
+  "why": "70쪽에 의료 분야에 적용하려면 해석 가능성이 중요하다는 말만 있어 헷갈리기 쉬움",
+  "pages": []
+ },
+ {
+  "id": 15,
+  "expected": "근거 없음",
+  "topic": "통계 검정",
+  "question": "실험 결과가 우연이 아니라는 것은 어떻게 확인했습니까?",
+  "answer": "유의성 검정을 했고 p값이 0.01보다 작았습니다.",
+  "paper_id": null,
+  "location": "",
+  "quote": "",
+  "why": "43쪽에 다섯 번 반복해 평균을 냈다는 말은 있지만 유의성 검정은 없음",
+  "pages": []
+ }
+]

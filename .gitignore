@@ -1,0 +1,24 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+chroma_db/
+data/papers/
+logs/
+data/parsed/
+data/library.json
+
+# Local notes, credentials and tooling
+/personal/
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.ssh/
+.uv-cache/
+.uv-python/
+.vscode/
+.idea/
+*.pyc

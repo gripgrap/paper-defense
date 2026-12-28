@@ -1,0 +1,7 @@
+[
+  {"question": "f_exact match와 f_aligned 특징을 둘 다 빼면 SQuAD 성능은 어떻게 되나?", "query": "SQuAD F1 drops when both f_exact match and f_aligned features are removed", "paper_id": "chen2018", "pages": [46, 47], "evidence": "59.4"},
+  {"question": "Stanford Attentive Reader의 SQuAD 시험 데이터 F1은 얼마인가?", "query": "Stanford Attentive Reader F1 score on the SQuAD test set", "paper_id": "chen2018", "pages": [45, 46], "evidence": "79.0"},
+  {"question": "임베딩의 코사인 거리로 문서를 찾는 방법은 Document Retriever보다 나았나?", "query": "document retrieval using cosine distance in word embeddings space compared to Document Retriever", "paper_id": "chen2018", "pages": [90], "evidence": "performed worse"},
+  {"question": "Document Retriever를 학습시키는 것은 앞으로의 과제로 어떻게 제안되었나?", "query": "making the Document Retriever trainable as future work", "paper_id": "chen2018", "pages": [97], "evidence": "trainable"},
+  {"question": "방해 문장을 지문 끝에 넣으면 독해 모델의 평균 성능은 얼마나 떨어지나?", "query": "performance drop when a distracting sentence is added to the end of the passage", "paper_id": "chen2018", "pages": [61], "evidence": "36.4%"}
+]

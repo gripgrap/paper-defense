@@ -1,0 +1,66 @@
+"""LLM을 불러 JSON으로 답을 받고, 걸린 시간을 CSV에 남깁니다."""
+import csv
+import json
+import re
+import time
+from datetime import datetime
+
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
+from pydantic import BaseModel, ValidationError
+
+from .config import PROJECT_DIR
+from .models import get_llm
+
+LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
+_LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
+
+
+class LLMFormatError(RuntimeError):
+    pass
+
+
+def log_call(step: str, model: str, seconds: float, usage: dict | None = None) -> None:
+    LOG_PATH.parent.mkdir(exist_ok=True)
+    is_new = not LOG_PATH.exists()
+    with LOG_PATH.open("a", newline="", encoding="utf-8-sig" if is_new else "utf-8") as f:
+        writer = csv.writer(f)
+        if is_new:
+            writer.writerow(_LOG_FIELDS)
+        usage = usage or {}
+        writer.writerow([datetime.now().isoformat(timespec="seconds"), step, model, f"{seconds:.2f}",
+                         usage.get("input_tokens", ""), usage.get("output_tokens", "")])
+
+
+def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
+    """생각하는 과정이나 코드 블록이 앞뒤에 붙어도, 형식에 맞는 마지막 JSON을 찾습니다."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    decoder = json.JSONDecoder()
+    found = None
+    position = text.find("{")
+    while position != -1:
+        try:
+            value, end = decoder.raw_decode(text, position)
+            found = schema.model_validate(value)
+            position = text.find("{", end)
+        except (json.JSONDecodeError, ValidationError):
+            position = text.find("{", position + 1)
+    if found is None:
+        raise LLMFormatError(f"모델이 정해진 JSON 형식으로 답하지 않았습니다: {text[:200]!r}")
+    return found
+
+
+def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[BaseModel], **values) -> BaseModel:
+    """형식이 틀리면 한 번 더 부릅니다."""
+    def record(message):
+        log_call(step, model, time.perf_counter() - start, message.usage_metadata)
+        return message.text
+
+    chain = prompt | get_llm(model) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
+    for attempt in range(2):
+        start = time.perf_counter()
+        try:
+            return chain.invoke(values)
+        except LLMFormatError:
+            if attempt:
+                raise

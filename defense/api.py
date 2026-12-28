@@ -1,0 +1,234 @@
+"""화면과 LangGraph를 잇는 FastAPI.
+
+실행: uv run uvicorn defense.api:app
+화면: http://127.0.0.1:8000
+"""
+import threading
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+import requests
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
+from langgraph.types import Command
+from openai import OpenAIError
+from pydantic import BaseModel, Field
+
+from .config import settings
+from .evidence import location
+from .graph import build_graph, restart_question, run_config
+from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
+from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
+from .llm import LLMFormatError
+from .papers import Paper, current_papers
+from .report import FIRST_TRY, make_report, needs_work, report_items
+
+app = FastAPI(title="논문 디펜스 심문관")
+graph = build_graph()
+library = Library()
+_locks: dict[str, threading.Lock] = {}      # 심문마다 하나. 답변이 겹쳐 들어오는 것을 막습니다
+_papers: dict[str, list[Paper]] = {}        # 심문을 시작할 때의 논문 목록
+
+HEADS = {CONTRADICTION: "논문과 어긋납니다", REFERENCE_DIFFERS: "참고문헌과 다릅니다",
+         SUPPORTED: "논문과 일치합니다", NO_EVIDENCE: "근거를 찾지 못했습니다"}
+CLOSINGS = {SUPPORTED: "논문과 맞는 답변입니다.",
+            CONTRADICTION: "두 번 다시 물었지만 아직 논문과 다릅니다. 보고서에 남기겠습니다.",
+            REFERENCE_DIFFERS: "참고문헌과 다른 점은 보고서에 남기겠습니다.",
+            NO_EVIDENCE: "제출한 문서에서는 확인되지 않습니다. 근거를 준비해 두십시오."}
+
+
+class SessionRequest(BaseModel):
+    retry_from: str | None = None       # 이 심문에서 틀린 질문만 다시 묻습니다
+
+
+class AnswerRequest(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
+    # 화면이 보고 있는 질문 번호와 그 질문에서 이미 한 답변 수. 같은 답변이 두 번 들어오는 것을 알아냅니다
+    number: int | None = None
+    turns: int | None = None
+
+
+class RestartRequest(BaseModel):
+    number: int
+
+
+@contextmanager
+def model_errors():
+    try:
+        yield
+    except (OpenAIError, requests.RequestException, LLMFormatError) as e:
+        raise HTTPException(502, "모델 서버에서 답을 받지 못했습니다. 잠시 뒤에 다시 시도해 주세요. "
+                                 f"({type(e).__name__}: {str(e)[:200]})") from e
+
+
+@contextmanager
+def session(session_id: str):
+    lock = _locks.get(session_id)
+    if lock is None:
+        raise HTTPException(404, "심문을 찾을 수 없습니다. 서버를 다시 켜면 기록이 지워지므로 새로 시작해 주세요.")
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "앞에서 보낸 답변을 확인하는 중입니다.")
+    try:
+        yield run_config(session_id)
+    finally:
+        lock.release()
+
+
+def _require_same_papers(session_id: str) -> None:
+    if library.indexing or current_papers() != _papers[session_id]:
+        raise HTTPException(409, "심문을 시작한 뒤에 논문이 바뀌었습니다. 준비 화면에서 새로 시작해 주세요.")
+
+
+def turn_view(turn: dict) -> dict:
+    head = HEADS[turn["verdict"]]
+    against = [f["evidence"]["role"] for f in turn["findings"] if f["relation"] == "어긋남"]
+    if turn["verdict"] == CONTRADICTION and "main" not in against:
+        head = "앞선 답변과 어긋납니다"
+    if turn["verdict"] == SUPPORTED and turn["partial"]:
+        head = "확인한 내용은 논문과 일치합니다"
+    # 판정을 이끈 근거를 먼저 보여 줍니다
+    order = {"어긋남": 0, "없음": 1, "일치": 2}
+    findings = [{"claim": f["claim"], "relation": f["relation"], "reason": f["reason"],
+                 "location": location(f["evidence"]) if f["evidence"] else "",
+                 "quote": f["evidence"]["quote"] if f["evidence"] else ""}
+                for f in sorted(turn["findings"], key=lambda f: order[f["relation"]])]
+    return {"prompt": turn["prompt"], "answer": turn["answer"], "verdict": turn["verdict"], "head": head,
+            "note": turn["note"], "trace": turn["trace"], "findings": findings}
+
+
+def closing(turn: dict) -> str:
+    if turn["verdict"] == SUPPORTED and turn["partial"]:
+        return f"중요한 {MAX_CLAIMS}가지는 논문과 맞습니다. 나머지 내용은 확인하지 않았습니다."
+    return CLOSINGS[turn["verdict"]]
+
+
+def question_view(state: dict, number: int, turns: list[dict], finished: bool) -> dict:
+    total = len(state["weak_points"])
+    return {"number": number, "total": total, "question": state["weak_points"][number - 1]["question"],
+            "prompt": None if finished else state["prompt"], "finished": finished,
+            "closing": closing(turns[-1]) if finished else "",
+            "last": number == total, "turns": [turn_view(t) for t in turns]}
+
+
+def current_view(state: dict) -> dict:
+    if state["current"] >= len(state["weak_points"]):
+        return question_view(state, state["current"], state["history"][-1]["turns"], finished=True)
+    return question_view(state, state["current"] + 1, state["turns"], finished=False)
+
+
+@app.get("/papers")
+def get_papers() -> dict:
+    return library.status()
+
+
+@app.post("/papers", status_code=202)
+def post_papers(main: UploadFile | None = File(None), references: list[UploadFile] = File([])) -> dict:
+    _require_key()
+    if main is None and not references:
+        raise HTTPException(400, "PDF를 골라 주세요.")
+    if references and not MIN_REFERENCES <= len(references) <= MAX_REFERENCES:
+        raise HTTPException(400, f"참고문헌은 {MIN_REFERENCES}편부터 {MAX_REFERENCES}편까지 한 번에 골라 주세요.")
+
+    def read(file: UploadFile) -> tuple[str, bytes]:
+        return file.filename or "", file.file.read(MAX_FILE_BYTES + 1)
+
+    try:
+        library.replace(read(main) if main else None, [read(f) for f in references])
+    except UploadError as e:
+        raise HTTPException(400, str(e)) from e
+    return library.status()
+
+
+def _require_key() -> None:
+    if settings.api_key in ("", "your-api-key"):
+        raise HTTPException(503, "API 키가 없습니다. .env 파일에 RNGD_API_KEY를 넣고 서버를 다시 켜 주세요.")
+
+
+@app.post("/sessions", status_code=201)
+def post_session(request: SessionRequest) -> dict:
+    _require_key()
+    start = {}
+    if request.retry_from:
+        with session(request.retry_from) as config:
+            _require_same_papers(request.retry_from)
+            history = _finished_history(config)
+        wrong = sorted(i["number"] for i in report_items(history) if needs_work(i))
+        if not wrong:
+            raise HTTPException(400, "다시 연습할 질문이 없습니다.")
+        start["weak_points"] = [{k: history[n - 1][k] for k in ("kind", "topic", "question", "basis")} for n in wrong]
+    if library.status()["state"] != "ready":
+        raise HTTPException(409, "아직 논문을 읽지 못했습니다. 준비 화면을 확인해 주세요.")
+    session_id, papers = uuid.uuid4().hex, current_papers()
+    with model_errors():
+        state = graph.invoke(start, run_config(session_id))
+    _papers[session_id], _locks[session_id] = papers, threading.Lock()
+    return {"id": session_id, **current_view(state)}
+
+
+@app.get("/sessions/{session_id}")
+def get_session(session_id: str) -> dict:
+    with session(session_id) as config:
+        return current_view(graph.get_state(config).values)
+
+
+@app.post("/sessions/{session_id}/answers")
+def post_answer(session_id: str, request: AnswerRequest) -> dict:
+    answer = request.answer.strip()
+    if not answer:
+        raise HTTPException(400, "답변을 적어 주세요.")
+    with session(session_id) as config:
+        _require_same_papers(session_id)
+        snapshot = graph.get_state(config)
+        number = snapshot.values["current"] + 1
+        sent = (request.number, request.turns)
+        if None not in sent and snapshot.next != ("write_advice",) and sent != (number, len(snapshot.values["turns"])):
+            raise HTTPException(409, "이미 받은 답변입니다. 화면을 새로 고쳐 주세요.")
+        if number > len(snapshot.values["weak_points"]) and "write_advice" not in snapshot.next:
+            raise HTTPException(409, "이미 끝난 심문입니다.")
+        with model_errors():
+            if any(task.interrupts for task in snapshot.tasks):
+                state = graph.invoke(Command(resume=answer), config)
+            else:
+                # 앞에서 모델 호출이 실패해 중간에 멈춘 경우입니다
+                if snapshot.next != ("write_advice",):
+                    graph.update_state(config, {"answer": answer, "retries": 0, "findings": [], "verdict": "",
+                                                "note": "", "rechecked": False}, as_node="ask")
+                else:
+                    number -= 1
+                state = graph.invoke(None, config)
+        if state["current"] + 1 == number:      # 같은 질문을 다시 묻는 중
+            return current_view(state)
+        return question_view(state, number, state["history"][number - 1]["turns"], finished=True)
+
+
+@app.post("/sessions/{session_id}/restart")
+def post_restart(session_id: str, request: RestartRequest) -> dict:
+    with session(session_id) as config:
+        try:
+            restart_question(graph, config, request.number)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        return current_view(graph.get_state(config).values)
+
+
+def _finished_history(config: dict) -> list[dict]:
+    state = graph.get_state(config).values
+    if state["current"] < len(state["weak_points"]):
+        raise HTTPException(409, "아직 심문이 끝나지 않았습니다.")
+    return state["history"]
+
+
+@app.get("/sessions/{session_id}/report")
+def get_report(session_id: str) -> dict:
+    with session(session_id) as config:
+        history = _finished_history(config)
+    items = report_items(history)
+    return {"paper": next(p.title for p in _papers[session_id] if p.role == "main"),
+            "total": len(items), "needs_work": sum(map(needs_work, items)),
+            "to_fix": [i for i in items if i["tag"] != FIRST_TRY],
+            "correct": [i for i in items if i["tag"] == FIRST_TRY],
+            "markdown": make_report(history)}
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>준비 - 논문 디펜스 심문관</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">논문 디펜스 심문관</div>
+    <nav aria-label="화면 이동">
+      <a href="index.html" aria-current="page">준비</a>
+      <a href="interview.html">심문</a>
+      <a href="report.html">진단 보고서</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="stack">
+    <h1>심사받을 논문을 올려 주세요</h1>
+    <p class="lead">공통 질문 3개와 논문의 약점을 찾은 질문 2개를 묻습니다. 답변이 논문과 어긋나면 쪽수를 대며 다시 묻습니다.</p>
+  </div>
+  <div class="papers">
+    <section class="card">
+      <h2>내 논문 <span class="muted" style="font-weight:400">1편</span></h2>
+      <div class="drop">
+        <div class="title" id="main-title"></div>
+        <div class="muted" id="main-pages" aria-live="polite"></div>
+        <button type="button" class="secondary" id="change-main">다른 PDF로 바꾸기</button>
+        <input type="file" id="main-file" accept="application/pdf" hidden>
+      </div>
+    </section>
+    <section class="card">
+      <h2>참고문헌 <span class="muted" style="font-weight:400">5편까지</span></h2>
+      <p class="muted" id="reference-note"></p>
+      <ul class="plain references" id="references"></ul>
+      <button type="button" class="secondary" id="change-references">참고문헌 바꾸기</button>
+      <input type="file" id="reference-files" accept="application/pdf" multiple hidden>
+    </section>
+  </div>
+  <div class="notice"><strong>공개된 논문만 올려 주세요.</strong> 올린 내용은 수업용 NPU 서버로 전송됩니다.</div>
+  <div class="notice" id="error" role="alert" hidden></div>
+  <div class="row">
+    <button type="button" class="primary" id="start" disabled>질문 5개로 심문 시작</button>
+    <span class="muted">음성은 쓰지 않고 채팅으로 진행합니다.</span>
+  </div>
+</main>
+<script src="common.js"></script>
+<script src="prepare.js"></script>
+</body>
+</html>

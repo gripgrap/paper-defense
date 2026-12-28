@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>진단 보고서 - 논문 디펜스 심문관</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">논문 디펜스 심문관</div>
+    <nav aria-label="화면 이동">
+      <a href="index.html">준비</a>
+      <a href="interview.html">심문</a>
+      <a href="report.html" aria-current="page">진단 보고서</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="stack" id="summary" hidden>
+    <h1 id="headline"></h1>
+    <p class="lead" id="paper"></p>
+  </div>
+  <div class="notice" id="error" role="alert" hidden></div>
+  <section class="items" id="to-fix" aria-label="고칠 답변"></section>
+  <section class="card" id="correct" hidden>
+    <h2 style="margin-bottom:12px">처음부터 맞은 답변</h2>
+    <ul class="plain correct" id="correct-list"></ul>
+  </section>
+  <div class="row" id="actions" hidden>
+    <button type="button" class="primary" id="retry">틀린 질문만 다시 연습</button>
+    <button type="button" class="secondary" id="save">보고서 저장</button>
+  </div>
+  <div class="row" id="empty" hidden><a class="primary" href="interview.html">심문 화면으로 가기</a></div>
+</main>
+<script src="common.js"></script>
+<script src="report.js"></script>
+</body>
+</html>
