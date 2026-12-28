@@ -27,8 +27,8 @@ def main() -> None:
     gold = next((e for i, e in load_cases() if i["id"] == args.id), None)
     print(f"{item['id']}번 {item['topic']}, 정답 {item['expected']} {item['pages']}쪽\n답변: {item['answer']}")
 
-    for name, steps in {"기본": frozenset(), "--fast": llm.FAST_STEPS}.items():
-        llm.low_steps = steps
+    for name, fast in {"기본": False, "--fast": True}.items():
+        llm.fast_mode = fast
         for n in range(1, args.repeat + 1):
             print(f"\n[{name} {n}회]")
             for c in judge.extract_claims(item["question"], item["answer"])[0]:

@@ -14,10 +14,9 @@ from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
-# 짧게 생각하게 할 수 있는 단순한 단계. 근거 확인을 짧게 하면 맞는 근거를 놓쳐서, 판정과 함께 뺐습니다
+# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다. 근거 확인은 120B로 비교한 뒤 넣을지 정합니다
 FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기"})
-# 지금 짧게 생각하는 단계. .env에 RNGD_FAST=1을 넣으면 화면에서도 켜집니다
-low_steps: frozenset[str] = FAST_STEPS if os.getenv("RNGD_FAST") == "1" else frozenset()
+fast_mode = os.getenv("RNGD_FAST") == "1"      # .env로 켜거나, eval_answers의 --fast가 켭니다
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 
 
@@ -57,7 +56,7 @@ def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
 
 def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[BaseModel], **values) -> BaseModel:
     """형식이 틀리면 한 번 더 부릅니다."""
-    effort = "low" if step in low_steps and model == settings.llm_model else None
+    effort = "low" if fast_mode and step in FAST_STEPS and model == settings.llm_model else None
 
     def record(message):
         # 서버가 요청과 다른 모델로 답할 수 있어서 응답에 적힌 이름을 남깁니다
@@ -65,8 +64,7 @@ def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[Ba
         log_call(step, f"{answered} (low)" if effort else answered, time.perf_counter() - start, message.usage_metadata)
         return message.text
 
-    llm = get_llm(model, effort) if effort else get_llm(model)
-    chain = prompt | llm | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
+    chain = prompt | get_llm(model, effort) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
     for attempt in range(2):
         start = time.perf_counter()
         try:
