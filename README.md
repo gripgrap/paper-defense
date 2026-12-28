@@ -4,6 +4,18 @@
 
 [진행 현황](docs/STATUS.md) · [요구사항](tasks/prd-논문디펜스심문관.md) · [작업 목록](tasks/tasks-prd-논문디펜스심문관.md) · [협업 규칙](CONTRIBUTING.md)
 
+## 코드 작성 전 확인할 것
+
+1. [협업 규칙](CONTRIBUTING.md)에서 브랜치, [이름과 주석 규칙](CONTRIBUTING.md#코드-작성과-이름-규칙)을 읽습니다. AI와 작업할 때는 [공통 지침](AGENTS.md)도 확인합니다.
+2. [진행 현황](docs/STATUS.md)과 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)에서 하위 작업 하나를 고르고 팀에 작업 번호와 수정할 파일을 공유합니다.
+3. 아래 안내에서 담당 파일과 관련 테스트를 찾고 최신 `develop`에서 `Feat/기능명` 브랜치를 만듭니다.
+
+| 바꾸려는 부분 | 먼저 볼 문서 |
+|---|---|
+| 화면, API, 검색, 판정, 모델 연결 | [서비스 파일 안내](defense/README.md) |
+| 평가 문항, 정답 쪽수, 논문 데이터 | [데이터 안내](data/README.md) |
+| 변경 검증, PDF 통합 테스트 | [테스트 안내](tests/README.md) |
+
 ## 3-file system 진행 단계와 로드맵
 
 **현재는 6단계입니다.** 가짜 모델로 주요 흐름을 확인한 프로토타입이며, 직접 서빙에 성공한 뒤 실제 서비스 연결과 검증을 진행하고 있습니다.
@@ -114,7 +126,7 @@ uv run python -m defense.check_flow
 
 develop·main 대상 PR과 두 브랜치의 push에서 Windows, Python 3.12 환경으로 의존성 잠금 파일, Python 문법, 평가 JSON과 단위 테스트를 검사합니다. 로컬에서는 `uv run --locked pytest -q -m "not integration" --strict-markers`로 재현합니다. PDF 통합 테스트는 위 논문 준비 절차에서 실행합니다. CI에서는 실제 NPU를 호출하거나 배포하지 않습니다.
 
-**작업은 최신 develop에서 시작합니다.** 작업 번호와 수정할 파일을 먼저 공유하고, 기능 하나당 브랜치 하나를 사용합니다.
+**기본 브랜치는 develop입니다.** 팀원이 복제 직후 최신 통합본에서 시작하고 기능 PR도 같은 곳으로 보내도록 정했습니다. 전체 심문 흐름을 확인한 버전만 main에 병합해 시연 중인 버전을 안정적으로 유지합니다.
 
 | 브랜치 | 역할 |
 |---|---|
@@ -132,22 +144,3 @@ git switch -c Feat/eval-goldset
 - AI에 작업 범위와 수정할 파일을 지정합니다. 공통 API, 모델 설정, 평가 기준 변경은 먼저 합의하고 생성된 코드와 테스트 결과를 사람이 검토합니다.
 - API 키, SSH 키, 개인 메모, PDF 원문, 벡터 DB, 원시 로그는 커밋하지 않습니다.
 - [PR 양식](.github/pull_request_template.md)에 변경 이유와 검증 결과를 남기고 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)을 갱신합니다. 충돌 해결과 커밋 예시는 [협업 규칙](CONTRIBUTING.md)을 참고하세요.
-## 파일
-
-| 파일 | 하는 일 |
-|---|---|
-| `defense/papers.py` | 기본 논문 목록. 화면에서 논문을 올리면 `data/library.json`이 대신 쓰이고, 그 파일을 지우면 기본 목록으로 돌아옵니다 |
-| `defense/ingest.py` | Docling으로 PDF와 표를 읽고, 쪽 번호를 붙여 청크로 나눕니다 |
-| `defense/retrieval.py` | 벡터 검색과 BM25를 RRF로 합친 뒤 리랭커로 정렬합니다 |
-| `defense/questions.py` | 공통 질문 3개와 맞춤 질문 2개를 만듭니다 |
-| `defense/judge.py` | 답변에서 주장을 뽑아 근거와 대조합니다. 판정 프롬프트가 여기 있습니다 |
-| `defense/evidence.py` | 근거 문장이 논문에 실제로 있는지 확인하고 쪽수를 붙입니다 |
-| `defense/graph.py` | LangGraph 흐름과 반복 횟수 |
-| `defense/interview.py`, `report.py` | 터미널 심문과 진단 보고서 |
-| `defense/api.py`, `static/` | FastAPI 주소와 화면 3개 |
-| `defense/library.py` | 화면에서 올린 PDF를 저장하고 색인을 새로 만듭니다 |
-| `defense/models.py`, `config.py` | 모델 연결과 설정값 |
-| `data/search_questions.json` | 검색 확인용 질문과 정답 쪽 |
-| `data/eval_answers.json`, `defense/eval_answers.py` | 평가용 답변 15개(초안)와 채점 코드 |
-| `tasks/` | 3-file system 방식의 요구사항(PRD)과 작업 목록 |
-| `tests/` | 쪽수와 판정 흐름이 맞는지 확인합니다 (`uv run pytest`) |
