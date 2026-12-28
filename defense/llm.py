@@ -60,7 +60,9 @@ def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[Ba
     effort = "low" if step in low_steps and model == settings.llm_model else None
 
     def record(message):
-        log_call(step, f"{model} (low)" if effort else model, time.perf_counter() - start, message.usage_metadata)
+        # 서버가 요청과 다른 모델로 답할 수 있어서 응답에 적힌 이름을 남깁니다
+        answered = message.response_metadata.get("model_name") or model
+        log_call(step, f"{answered} (low)" if effort else answered, time.perf_counter() - start, message.usage_metadata)
         return message.text
 
     llm = get_llm(model, effort) if effort else get_llm(model)

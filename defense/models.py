@@ -1,6 +1,7 @@
 """모델과 벡터 저장소 연결."""
 from functools import lru_cache
 
+import requests
 from langchain_chroma import Chroma
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
@@ -24,6 +25,19 @@ def get_llm(model: str | None = None, effort: str | None = None) -> ChatOpenAI:
         options["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
     return ChatOpenAI(base_url=base_url, api_key=api_key, model=model, temperature=0, max_tokens=2048, timeout=120,
                       **options)
+
+
+def check_served_model() -> None:
+    """직접 서빙한 서버에 RNGD_MODEL이 있는지 봅니다. 이름이 달라도 오류 없이 자기 모델로 답하는 서버가 있습니다."""
+    if not settings.llm_base_url:
+        return
+    response = requests.get(f"{settings.llm_base_url}/models", timeout=10,
+                            headers={"Authorization": f"Bearer {settings.llm_api_key or 'none'}"})
+    response.raise_for_status()
+    served = [m["id"] for m in response.json()["data"]]
+    if settings.llm_model not in served:
+        raise SystemExit(f"RNGD_MODEL은 {settings.llm_model}인데 RNGD_LLM_BASE_URL의 서버에는 {', '.join(served)}만 있습니다. "
+                         ".env에서 모델 이름을 맞추거나 RNGD_LLM_BASE_URL 줄을 지워 주세요.")
 
 
 @lru_cache

@@ -25,7 +25,7 @@ from .evidence import find_quote
 from .graph import build_graph, run_config
 from .ingest import load_all
 from .llm import LOG_PATH, call_json
-from .models import get_vector_store
+from .models import check_served_model, get_vector_store
 
 ITEMS_PATH = PROJECT_DIR / "data" / "eval_answers.json"
 LOGS_DIR = PROJECT_DIR / "logs"
@@ -173,6 +173,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
     require_api_key()
+    check_served_model()
     if args.same_docs:
         graph.RETRY_ROLES = graph.FIRST_ROLES
     if args.fast and args.baseline:

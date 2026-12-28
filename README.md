@@ -113,6 +113,7 @@ uv run python -m defense.eval_answers --limit 1
 uv run python -m defense.eval_answers
 uv run python -m defense.eval_answers --fast
 uv run python -m defense.check_recheck
+uv run python -m defense.check_steps 1
 uv run python -m defense.eval_search
 uv run python -m defense.check_flow
 ```
@@ -121,6 +122,7 @@ uv run python -m defense.check_flow
 - **검색과 흐름** — 검색 질문 5개로 검색 방식 3종을 비교합니다. 재답변, 앞선 답변, 참고문헌 흐름은 별도 확인합니다.
 - **속도 비교** — `--fast`는 주장 추출과 검색어 바꾸기만 짧게 생각합니다. 근거 확인, 판정, 모순 재확인은 그대로입니다. 결과는 `ours-fast`로 따로 쌓입니다. GPT-OSS-20B는 이 옵션이 없어도 늘 짧게 생각합니다.
 - **모순 재확인** — `check_recheck`는 정답 근거를 준 뒤 EXAONE이 모순 5개와 일치 5개를 가르는지만 봅니다.
+- **틀린 단계 찾기** — `check_steps 문제번호`는 주장 추출, 검색, 근거 확인을 따로 세 번씩 돌려 어디에서 틀리는지 보여 줍니다.
 - **기록** — 단계별 시간과 토큰은 `logs/calls.csv`, 문항별 결과는 `logs/eval_날짜_방식.csv`, 실행 요약은 `logs/eval_summary.csv`에 남습니다. 커밋, 모델, 문서 범위, 오류 수를 함께 기록합니다.
 - **전체 입력 비교** — `eval_answers --baseline`은 문항당 약 9.5만 토큰을 보내므로 공용 Endpoint 사용 승인을 먼저 확인합니다. 같은 3편으로 비교하려면 RAG 쪽에 `--same-docs`를 사용합니다.
 
