@@ -1,39 +1,117 @@
 # 논문 디펜스 심문관
 
-졸업 논문 답변을 논문과 대조해, 어긋나는 곳을 근거 문장과 쪽수로 알려 주는 서비스입니다.
-준비, 심문, 진단 보고서 화면으로 사용합니다.
+학위논문 심사를 앞둔 대학원생이 **내 답변과 논문 원문을 대조하고, 근거를 보며 다시 답하는** 모의 심사 서비스입니다. 공통 질문 3개와 논문별 질문 2개로 연습한 뒤 진단 보고서에서 보완할 답변을 확인합니다.
 
-## 처음 실행하기 (Windows PowerShell)
+[진행 현황](docs/STATUS.md) · [요구사항](tasks/prd-논문디펜스심문관.md) · [작업 목록](tasks/tasks-prd-논문디펜스심문관.md) · [협업 규칙](CONTRIBUTING.md)
 
-수업에서 설치한 uv가 필요합니다. 이 폴더에서 차례로 실행하세요.
+## 현재 진행 상황
 
-```powershell
-uv sync
-copy .env.example .env      # Mac은 cp .env.example .env
+**2026년 12월 28일 기준** · 다음 목표는 기본 논문 6편으로 한 문항을 끝까지 실행하고, 팀이 검수한 15문항의 첫 평가 결과를 보존하는 것입니다.
+
+| 영역 | 현재 상태 | 다음 확인 |
+|---|---|---|
+| 서비스 | 준비·심문·진단 보고서 화면과 검색·판정 흐름 구현 | 실제 Endpoint로 질문 생성부터 재답변과 보고서까지 확인 |
+| NPU | RNGD에서 GPT-OSS-20B 직접 서빙 및 간이 벤치마크 완료 | 호출 로그와 벤치마크 CSV 정리 |
+| 평가 | 모순·일치·근거 없음 각 5문항 초안 | 원문과 허용 쪽수 교차 검토 후 평가 기준 고정 |
+| 추론 최적화 | 단계별 low 옵션 별도 공유, 아직 미병합 | 동일 모델·색인에서 시간과 모순 탐지율 비교 |
+
+직접 서빙 간이 시험에서 동시 요청 1개, 총 16건의 응답시간 중앙값은 기본 4.53초, low 1.08초였습니다. 중복 요청을 뺀 첫 15건에서 모순 탐지는 3/5에서 1/5로 줄었습니다. 한 문장만 근거로 제공한 결과이므로 **전체 RAG 서비스 성능은 별도로 측정합니다.**
+
+## 사용 흐름과 구조
+
+1. **준비** — 기본 영어 학위논문 1편과 참고문헌 5편을 사용하거나 화면에서 문서를 등록합니다.
+2. **심문** — 답변에서 주장을 추출하고 논문 근거를 찾습니다. 일치, 모순, 참고문헌과 다름, 근거 없음으로 구분해 필요하면 다시 질문합니다.
+3. **진단** — 답변과 근거 문장, 쪽수를 함께 보고 수정할 내용을 확인합니다. 서버를 종료하면 심문 기록이 사라집니다.
+
+```text
+논문 PDF → Docling 문단·표 추출 → 쪽수 포함 청크 → Chroma 색인
+사용자 답변 → FastAPI → LangGraph → 주장별 검색 → 근거 확인 → 판정
+                                      ↑              │
+                                      └── 재검색 ────┘
 ```
 
-`.env`를 열어 `RNGD_API_KEY`에 수업에서 받은 키를 넣습니다. 키는 채팅이나 git에 올리지 마세요.
+| 단계 | 기본 구성 |
+|---|---|
+| 임베딩과 검색 | Qwen3-Embedding-8B · Chroma 벡터 검색과 BM25 결과를 RRF로 결합 |
+| 근거 정렬 | Qwen3-Reranker-8B |
+| 질문 생성과 판정 | Furiosa Endpoint의 GPT-OSS-120B |
+| 모순 재확인 | EXAONE-4.5-33B |
+| 화면 | FastAPI · HTML · CSS · JavaScript |
+
+기본 주 논문 Chen(2018)은 **인쇄 쪽수 + 16**이 PDF 순번입니다. 참고문헌은 PDF 순번을 사용합니다. 그림과 수식 자체는 해석하지 않습니다.
+
+## 처음 실행하기
+
+Git, Python 3.12, uv를 준비합니다. 아래 예시는 Windows PowerShell 기준입니다. 이미 저장소를 복제했다면 프로젝트 폴더에서 설치 단계부터 진행합니다.
 
 ```powershell
-uv run python -m defense.check_api      # 1. 모델 4개가 응답하는지 확인
-uv run python -m defense.download       # 2. 논문 PDF 6개 내려받기
-uv run python -m defense.build_index    # 3. Docling으로 읽고 임베딩해서 저장
-uv run python -m defense.eval_search    # 4. 질문 5개로 검색 방식 3가지 비교
-uv run python -m defense.interview      # 5. 터미널에서 심문해 보기 (선택)
-uv run uvicorn defense.api:app          # 6. 화면 켜기
-uv run python -m defense.eval_answers   # 7. 답변 15개로 판정 정확도와 시간 재기
-uv run python -m defense.check_flow     # 8. 답변 고치기, 앞선 답변, 참고문헌 흐름 확인
+git clone https://github.com/gripgrap/paper-defense.git
+cd paper-defense
+git switch develop
+uv sync --locked
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-6번을 실행한 뒤 브라우저에서 http://127.0.0.1:8000 을 엽니다. 서버를 끄면 심문 기록은 지워집니다.
+### 1. 논문 준비와 로컬 테스트
 
-`logs/calls.csv`에 단계별 시간과 토큰 수가 남습니다.
+```powershell
+uv run python -m defense.download
+uv run python -m defense.build_index --dry-run
+uv run pytest -q
+```
 
-7번은 `--limit 1`을 붙여 한 문제만 먼저 돌려 보세요. `--baseline`을 붙이면 같은 모델에 논문을 통째로 넣은 비교군을 잽니다.
-비교군과 문서를 똑같이 맞춰 재려면 우리 방식에 `--same-docs`를 붙입니다.
-비교군은 문제마다 약 9.5만 토큰을 보내므로, 공용 Endpoint에서 돌려도 되는지 강사님께 먼저 확인하세요.
-문제별 결과는 `logs/eval_날짜_방식.csv`에, 여러 번 잰 요약은 `logs/eval_summary.csv`에 쌓입니다.
+이 단계에는 NPU API 키가 필요 없습니다. 첫 실행은 공개 PDF와 Docling 모델을 내려받으므로 네트워크 연결이 필요합니다. 파싱 결과는 `data/parsed/`에 남습니다. 일부 테스트는 이 결과를 사용합니다.
 
+### 2. 모델 연결과 화면 실행
+
+로컬 `.env`의 `RNGD_API_KEY`에 수업용 키를 입력합니다. 이후 명령은 실제 Endpoint를 사용합니다. 처음 색인을 만들거나 문서와 임베딩 설정이 바뀌었을 때 색인을 구축합니다.
+
+```powershell
+uv run python -m defense.check_api
+uv run python -m defense.build_index
+uv run uvicorn defense.api:app
+```
+
+[서비스 화면](http://127.0.0.1:8000) · [FastAPI 명세](http://127.0.0.1:8000/docs)
+
+터미널에서 연습하려면 `uv run python -m defense.interview`를 사용합니다.
+
+## 성능 평가
+
+기본 문서로 만든 색인을 사용합니다. 화면에서 PDF를 교체했다면 `data/library.json`을 별도로 백업해 다른 위치로 옮긴 뒤 기본 문서로 색인을 다시 만듭니다. 평가 중에는 다른 모델 호출이 같은 로그에 섞이지 않도록 합니다.
+
+```powershell
+uv run python -m defense.eval_answers --limit 1
+uv run python -m defense.eval_answers
+uv run python -m defense.eval_search
+uv run python -m defense.check_flow
+```
+
+- **판정** — 판정과 정답 쪽의 실제 인용이 모두 맞아야 정답입니다. 근거 없음은 판정만 봅니다. 제안 목표는 12/15 이상, 일치 답변을 모순으로 판정한 건수 0/5입니다.
+- **검색과 흐름** — 검색 질문 5개로 검색 방식 3종을 비교합니다. 재답변, 앞선 답변, 참고문헌 흐름은 별도 확인합니다.
+- **기록** — 단계별 시간과 토큰은 `logs/calls.csv`, 문항별 결과는 `logs/eval_날짜_방식.csv`, 실행 요약은 `logs/eval_summary.csv`에 남습니다. 커밋, 모델, 문서 범위, 오류 수를 함께 기록합니다.
+- **전체 입력 비교** — `eval_answers --baseline`은 문항당 약 9.5만 토큰을 보내므로 공용 Endpoint 사용 승인을 먼저 확인합니다. 같은 3편으로 비교하려면 RAG 쪽에 `--same-docs`를 사용합니다.
+
+## 팀 협업
+
+**작업은 최신 develop에서 시작합니다.** 작업 번호와 수정할 파일을 먼저 공유하고, 기능 하나당 브랜치 하나를 사용합니다.
+
+| 브랜치 | 역할 |
+|---|---|
+| `Feat/기능명` | 개별 작업 후 develop 대상으로 PR |
+| `develop` | 기본 브랜치. 작성자 외 팀원 한 명이 검토하고 테스트 결과 확인 후 병합 |
+| `main` | 시연·제출 버전. 형상관리 담당자가 검증한 develop을 병합 |
+
+```powershell
+git switch develop
+git pull --ff-only origin develop
+git switch -c Feat/eval-goldset
+```
+
+- main과 develop에 직접 push하거나 강제 push하지 않습니다. 병합이 끝난 작업 브랜치는 정리합니다.
+- AI에 작업 범위와 수정할 파일을 지정합니다. 공통 API, 모델 설정, 평가 기준 변경은 먼저 합의하고 생성된 코드와 테스트 결과를 사람이 검토합니다.
+- API 키, SSH 키, 개인 메모, PDF 원문, 벡터 DB, 원시 로그는 커밋하지 않습니다.
+- [PR 양식](.github/pull_request_template.md)에 변경 이유와 검증 결과를 남기고 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)을 갱신합니다. 충돌 해결과 커밋 예시는 [협업 규칙](CONTRIBUTING.md)을 참고하세요.
 ## 파일
 
 | 파일 | 하는 일 |
@@ -53,15 +131,3 @@ uv run python -m defense.check_flow     # 8. 답변 고치기, 앞선 답변, �
 | `data/eval_answers.json`, `defense/eval_answers.py` | 평가용 답변 15개(초안)와 채점 코드 |
 | `tasks/` | 3-file system 방식의 요구사항(PRD)과 작업 목록 |
 | `tests/` | 쪽수와 판정 흐름이 맞는지 확인합니다 (`uv run pytest`) |
-
-## 알아 둘 점
-
-- 화면에 보이는 쪽수는 졸업 논문에 **인쇄된 쪽수**입니다. PDF 쪽수는 여기에 16을 더한 값입니다. 참고문헌은 PDF 쪽수입니다.
-- 차례, 초록, 참고문헌 목록, 참고문헌 논문의 부록은 색인하지 않습니다.
-- 처음 `build_index`를 실행하면 Docling이 Hugging Face에서 모델을 내려받고 174쪽을 읽습니다. 읽은 결과는 `data/parsed`에 남아서 두 번째부터는 바로 끝납니다. 논문을 새로 읽으려면 그 폴더를 지우세요.
-- 그림과 수식의 내용은 읽지 않습니다.
-- 근거를 못 찾은 주장이 하나라도 남으면 답변 전체를 `근거 없음`으로 판정합니다.
-
-## 팀 작업
-
-[진행 현황](docs/STATUS.md)에서 오늘 할 일을 확인하고 [협업안](CONTRIBUTING.md)에 따라 develop에서 작업 브랜치를 만듭니다.
