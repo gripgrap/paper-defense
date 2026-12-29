@@ -25,7 +25,7 @@ from .evidence import find_quote
 from .graph import build_graph, run_config
 from .ingest import load_all
 from .llm import LOG_PATH, call_json
-from .models import get_vector_store
+from .models import check_served_model, get_vector_store
 
 ITEMS_PATH = PROJECT_DIR / "data" / "eval_answers.json"
 LOGS_DIR = PROJECT_DIR / "logs"
@@ -169,13 +169,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true", help="논문을 통째로 넣은 LLM을 잽니다")
     parser.add_argument("--same-docs", action="store_true", help="비교군과 같은 문서 3편에서만 찾습니다")
-    parser.add_argument("--fast", action="store_true", help="주장 추출, 검색어 바꾸기, 근거 확인만 짧게 생각합니다")
+    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기만 짧게 생각합니다")
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
     if args.fast and args.baseline:
         parser.error("--fast는 우리 방식에만 쓸 수 있습니다.")
     llm.fast_mode = args.fast
     require_api_key()
+    check_served_model()
     if args.same_docs:
         graph.RETRY_ROLES = graph.FIRST_ROLES
     method = "baseline" if args.baseline else "ours-3papers" if args.same_docs else "ours"

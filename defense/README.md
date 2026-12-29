@@ -9,7 +9,7 @@
 | 심문 | `questions.py` 질문 생성 · `graph.py` 재검색과 재질문 흐름 · `judge.py` 주장 추출과 판정 · `evidence.py` 인용문 검증 |
 | 사용자 접점 | `api.py` 웹 API · `interview.py` 터미널 연습 · `report.py` 진단 보고서 |
 | 모델 호출 | `config.py` 환경 설정 · `models.py` 모델과 벡터 저장소 연결 · `llm.py` 응답 파싱과 호출 기록 |
-| 검증 | `check_api.py` 모델 연결 · `check_flow.py` 심문 흐름 · `eval_search.py` 검색 평가 · `eval_answers.py` 답변 평가 |
+| 검증 | `check_api.py` 모델 연결 · `check_flow.py` 심문 흐름 · `check_recheck.py` 모순 재확인 · `check_steps.py` 틀린 단계 찾기 · `eval_search.py` 검색 평가 · `eval_answers.py` 답변 평가 |
 
 ## 화면 수정
 

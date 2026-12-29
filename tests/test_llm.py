@@ -14,10 +14,10 @@ class Answer(BaseModel):
 
 
 @pytest.mark.parametrize("fast_mode, step, model, effort", [
-    (True, "근거 확인", settings.llm_model, "low"),
+    (True, "주장 추출", settings.llm_model, "low"),
     (True, "판정", settings.llm_model, None),
-    (True, "근거 확인", "다른 모델", None),
-    (False, "근거 확인", settings.llm_model, None),
+    (True, "주장 추출", "다른 모델", None),
+    (False, "주장 추출", settings.llm_model, None),
 ])
 def test_fast_mode_shortens_only_simple_steps(monkeypatch, tmp_path, fast_mode, step, model, effort):
     used = []

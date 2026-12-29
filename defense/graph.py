@@ -111,6 +111,17 @@ def rewrite(state: State) -> dict:
     return {"claims": claims, "retries": state["retries"] + 1}
 
 
+def _check_main_paper(question: str, query: str, finding: dict) -> dict:
+    """참고문헌으로 가린 주장은 내 논문에서 한 번 더 확인합니다. 같은 표가 두 글에 실린 경우가 있습니다."""
+    if finding["relation"] == "없음" or finding["evidence"]["role"] in ("main", "history"):
+        return finding
+    start = time.perf_counter()
+    docs = [doc for doc, _ in search(f"{query} {finding['evidence']['quote']}", k=settings.default_k, roles=("main",))]
+    log_call("내 논문 확인", settings.reranker_model, time.perf_counter() - start)
+    in_main = judge.judge_claim(question, finding["claim"], docs)
+    return in_main if in_main["relation"] != "없음" else finding
+
+
 def judge_claims(state: State) -> dict:
     """근거가 충분한 주장만 대조합니다. 대조해도 가릴 수 없으면 다시 찾을 수 있게 표시합니다."""
     question = state["weak_points"][state["current"]]["question"]
@@ -118,6 +129,8 @@ def judge_claims(state: State) -> dict:
     findings, claims = [], []
     for c in state["claims"]:
         finding = c["finding"] or judge.judge_claim(question, c["claim"], c["docs"] + earlier if c["enough"] else [])
+        if not c["finding"]:
+            finding = _check_main_paper(question, c["queries"][-1], finding)
         findings.append(finding)
         decided = finding["relation"] != "없음"
         claims.append({**c, "enough": decided, "finding": finding if decided else None})

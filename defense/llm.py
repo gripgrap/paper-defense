@@ -1,6 +1,7 @@
 """LLM을 불러 JSON으로 답을 받고, 걸린 시간을 CSV에 남깁니다."""
 import csv
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -13,9 +14,9 @@ from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
-# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다
-FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기", "근거 확인"})
-fast_mode = False      # eval_answers의 --fast가 켭니다
+# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다. 근거 확인은 120B로 비교한 뒤 넣을지 정합니다
+FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기"})
+fast_mode = os.getenv("RNGD_FAST") == "1"      # .env로 켜거나, eval_answers의 --fast가 켭니다
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 
 
@@ -58,7 +59,9 @@ def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[Ba
     effort = "low" if fast_mode and step in FAST_STEPS and model == settings.llm_model else None
 
     def record(message):
-        log_call(step, f"{model} (low)" if effort else model, time.perf_counter() - start, message.usage_metadata)
+        # 서버가 요청과 다른 모델로 답할 수 있어서 응답에 적힌 이름을 남깁니다
+        answered = message.response_metadata.get("model_name") or model
+        log_call(step, f"{answered} (low)" if effort else answered, time.perf_counter() - start, message.usage_metadata)
         return message.text
 
     chain = prompt | get_llm(model, effort) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
