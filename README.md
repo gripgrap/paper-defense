@@ -126,6 +126,10 @@ uv run python -m defense.check_flow
 - **기록** — 단계별 시간과 토큰은 `logs/calls.csv`, 문항별 결과는 `logs/eval_날짜_방식.csv`, 실행 요약은 `logs/eval_summary.csv`에 남습니다. 커밋, 모델, 문서 범위, 오류 수를 함께 기록합니다.
 - **전체 입력 비교** — `eval_answers --baseline`은 문항당 약 9.5만 토큰을 보내므로 공용 Endpoint 사용 승인을 먼저 확인합니다. 같은 3편으로 비교하려면 RAG 쪽에 `--same-docs`를 사용합니다.
 
+### 평가 결과 분석
+
+[분석 도구 사용법](analysis/README.md)에서 문항별 CSV 비교와 12월 29일 호출 기록 분석 방법을 확인할 수 있습니다. 로컬에서 HTML 보고서를 생성하며 모델을 다시 호출하지 않습니다. 파일명이 같은 `ours-fast`도 커밋에 따라 근거 확인 설정이 다르므로 비교 전 로그를 확인하세요.
+
 ## 자동 검사와 팀 협업
 
 [CI 실행 결과](https://github.com/gripgrap/paper-defense/actions/workflows/ci.yml) · [코드 작성 규칙](CONTRIBUTING.md#코드-작성과-이름-규칙) · [AI 공통 지침](AGENTS.md)
