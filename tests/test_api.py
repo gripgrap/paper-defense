@@ -43,6 +43,19 @@ def test_whole_interview_and_retry_of_wrong_questions(client):
     assert again["total"] == 1 and again["question"] == "질문2"
 
 
+def test_blank_answer_view_has_no_evidence_hint(client):
+    _, c = client(["일치"], claims=0)
+    s = c.post("/sessions", json={}).json()
+    first = answer(c, s["id"], "모르겠어").json()
+    turn = first["turns"][0]
+    assert not first["finished"] and first["prompt"] == "질문1" and turn["no_claim"]
+    assert turn["head"] == "답변에서 확인할 내용을 찾지 못했습니다"
+    assert turn["note"] == "논문의 내용이나 결과를 넣어 한 문장으로 답해 주세요."
+    second = answer(c, s["id"], "ㅁㄴㅇㄹ").json()
+    assert second["finished"] and second["closing"] == "다음 질문으로 넘어갑니다. 이 질문은 보고서에 남기겠습니다."
+    assert all("근거를 찾지 못했습니다" not in t["head"] and "쪽" not in t["note"] for t in second["turns"])
+
+
 @pytest.mark.parametrize("failing", ["주장 추출", "근거 확인", "판정", "모순 재확인", "답변 제안"])
 def test_answer_can_be_sent_again_after_a_model_error(client, monkeypatch, failing):
     from defense import judge

@@ -52,6 +52,7 @@ const VERDICT = {
   '모순': { cls: 'v-bad', icon: 'bad' }, '모순이 남음': { cls: 'v-bad', icon: 'bad' },
   '참고문헌과 다름': { cls: 'v-ref', icon: 'bad' }, '근거 없음': { cls: 'v-bad', icon: 'none' },
   '일치': { cls: 'v-ok', icon: 'ok' }, '고쳐서 일치': { cls: 'v-ok', icon: 'ok' },
+  '답변하지 못함': { cls: 'v-bad', icon: 'none' },
 };
 
 function mark(verdict, text, tag = 'span', className = '') {

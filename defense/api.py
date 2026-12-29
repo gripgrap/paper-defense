@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from .config import settings
 from .evidence import location
-from .graph import build_graph, restart_question, run_config
+from .graph import BLANK_CLOSING, build_graph, restart_question, run_config
 from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
 from .llm import LLMFormatError
@@ -83,7 +83,7 @@ def _require_same_papers(session_id: str) -> None:
 
 
 def turn_view(turn: dict) -> dict:
-    head = HEADS[turn["verdict"]]
+    head = "답변에서 확인할 내용을 찾지 못했습니다" if turn.get("no_claim") else HEADS[turn["verdict"]]
     against = [f["evidence"]["role"] for f in turn["findings"] if f["relation"] == "어긋남"]
     if turn["verdict"] == CONTRADICTION and "main" not in against:
         head = "앞선 답변과 어긋납니다"
@@ -98,10 +98,12 @@ def turn_view(turn: dict) -> dict:
                  "page": f["evidence"]["page"] if f["evidence"] else None}
                 for f in sorted(turn["findings"], key=lambda f: order[f["relation"]])]
     return {"prompt": turn["prompt"], "answer": turn["answer"], "verdict": turn["verdict"], "head": head,
-            "note": turn["note"], "trace": turn["trace"], "findings": findings}
+            "note": turn["note"], "trace": turn["trace"], "findings": findings, "no_claim": bool(turn.get("no_claim"))}
 
 
 def closing(turn: dict) -> str:
+    if turn.get("no_claim"):
+        return BLANK_CLOSING
     if turn["verdict"] == SUPPORTED and turn["partial"]:
         return f"중요한 {MAX_CLAIMS}가지는 논문과 맞습니다. 나머지 내용은 확인하지 않았습니다."
     return CLOSINGS[turn["verdict"]]

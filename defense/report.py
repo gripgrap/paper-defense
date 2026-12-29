@@ -4,8 +4,9 @@ from .judge import CONTRADICTION, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 
 FIXED = "고쳐서 일치"
 FIRST_TRY = "처음부터 일치"
+NO_ANSWER = "답변하지 못함"
 _TAGS = {CONTRADICTION: "모순이 남음", REFERENCE_DIFFERS: REFERENCE_DIFFERS, NO_EVIDENCE: NO_EVIDENCE}
-_ORDER = ["모순이 남음", REFERENCE_DIFFERS, NO_EVIDENCE, FIXED, FIRST_TRY]     # 급한 것부터
+_ORDER = ["모순이 남음", REFERENCE_DIFFERS, NO_EVIDENCE, NO_ANSWER, FIXED, FIRST_TRY]     # 급한 것부터
 
 
 def describe_turn(turn: dict) -> list[str]:
@@ -40,8 +41,13 @@ def lead_evidence(turn: dict) -> dict | None:
 def report_items(history: list[dict]) -> list[dict]:
     items = []
     for number, item in enumerate(history, 1):
-        first, last = item["turns"][0], item["turns"][-1]
-        tag = _TAGS.get(last["verdict"]) or (FIRST_TRY if len(item["turns"]) == 1 else FIXED)
+        # 분류는 확인할 내용이 있던 마지막 답변으로 정합니다. 모순 뒤에 '모르겠어'라고 해도 모순이 남습니다
+        answered = [t for t in item["turns"] if not t.get("no_claim")] or item["turns"]
+        first, last = answered[0], answered[-1]
+        if last.get("no_claim"):
+            tag = NO_ANSWER
+        else:
+            tag = _TAGS.get(last["verdict"]) or (FIRST_TRY if len(answered) == 1 else FIXED)
         items.append({"number": number, "topic": item["topic"], "question": item["question"], "tag": tag,
                       "first_answer": first["answer"], "last_answer": last["answer"], "evidence": lead_evidence(last),
                       "locations": _locations(item["turns"]),

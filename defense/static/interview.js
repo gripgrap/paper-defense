@@ -6,13 +6,18 @@ const SHORT = { '일치': '논문과 일치', '근거 없음': '근거 없음', 
 
 // 왼쪽 대화에 붙는 짧은 판정 이름. 앞선 답변과 어긋난 경우는 서버가 준 제목으로 가립니다
 function shortVerdict(turn) {
+  if (turn.no_claim) return '확인할 내용 없음';
   if (turn.verdict === '모순') return turn.head.startsWith('앞선') ? '앞선 답변과 어긋남' : '논문과 어긋남';
   return SHORT[turn.verdict];
 }
 
 // 다시 물은 말 앞에 붙이는 이름. 참고문헌과만 다르면 추궁이 아니라 이유를 묻는 것입니다.
-function askedAs(previous, count) {
-  return previous.verdict === '모순' ? `심문관 · 추궁 ${count}/2` : '심문관 · 이유 확인';
+// 확인할 내용이 없던 답변 뒤에는 같은 말을 다시 묻고, 추궁 횟수에도 넣지 않습니다
+function askedAs(turns, upto) {
+  const previous = turns[upto - 1];
+  if (previous.no_claim) return '심문관';
+  const pressed = turns.slice(0, upto).filter((t) => t.verdict === '모순' && !t.no_claim).length;
+  return previous.verdict === '모순' ? `심문관 · 추궁 ${pressed}/2` : '심문관 · 이유 확인';
 }
 
 function said(who, text) {
@@ -35,7 +40,7 @@ function showAlert(title, message) {
 function renderTurns() {
   const nodes = [];
   view.turns.forEach((turn, i) => {
-    if (i) nodes.push(said(askedAs(view.turns[i - 1], i), turn.prompt));
+    if (i) nodes.push(said(askedAs(view.turns, i), turn.prompt));
     const mine = said('나', turn.answer);
     const button = mark(turn.verdict, shortVerdict(turn), 'button', 'verdict');
     button.type = 'button';
@@ -50,7 +55,7 @@ function renderTurns() {
   if (view.finished && last.verdict !== '일치') {
     nodes.push(said('심문관', view.closing));
   } else if (!view.finished && last) {
-    nodes.push(said(askedAs(last, view.turns.length), view.prompt));
+    nodes.push(said(askedAs(view.turns, view.turns.length), view.prompt));
   }
   $('#turns').replaceChildren(...nodes);
 }
@@ -77,7 +82,10 @@ function renderEvidence() {
   const answer = el('div');
   answer.append(el('div', 'label', '내 답변'), el('div', 'say', `“${turn.answer}”`));
   const nodes = [mark(turn.verdict, turn.head, 'h2', 'head'), answer];
-  if (turn.verdict === '근거 없음') {
+  if (turn.no_claim) {
+    // 검색하지 않은 답변이라 근거나 쪽수 이야기는 하지 않고 다시 답하는 방법만 보여 줍니다
+    nodes.push(el('p', '', turn.note));
+  } else if (turn.verdict === '근거 없음') {
     const count = papers.filter((p) => p.role !== 'main').length;
     nodes.push(el('p', '', `내 논문과 참고문헌${count ? ` ${count}편` : ''}에서 이 말을 뒷받침하는 문장을 찾지 못했습니다. 답변이 틀렸다는 뜻은 아닙니다.`));
     if (turn.note) nodes.push(el('p', '', turn.note));

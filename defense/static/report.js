@@ -84,7 +84,8 @@ function needsItem(item, papers) {
   const head = el('div', 'item-head');
   head.append(el('h3', '', item.question), mark(item.tag, item.tag, 'span', 'tag'));
   const two = el('div', 'two');
-  two.append(quoted('마지막 답변', item.last_answer), evidenceColumn(item, papers, 'bad'));
+  two.append(quoted('마지막 답변', item.last_answer));
+  if (item.tag !== '답변하지 못함') two.append(evidenceColumn(item, papers, 'bad'));     // 확인할 내용이 없어 찾지 않았습니다
   const advice = el('p', 'advice');
   advice.append(el('strong', '', '이렇게 답하세요'), item.advice);
   li.append(head, two, advice);
