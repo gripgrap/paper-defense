@@ -1,54 +1,53 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" class="interview">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>심문 - 논문 디펜스 심문관</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261229-3">
 </head>
 <body>
 <header>
-  <div class="bar">
-    <div class="brand">논문 디펜스 심문관</div>
-    <nav aria-label="화면 이동">
-      <a href="index.html">준비</a>
-      <a href="interview.html" aria-current="page">심문</a>
-      <a href="report.html">진단 보고서</a>
-    </nav>
-  </div>
+  <a class="brand" href="index.html">논문 디펜스 심문관</a>
+  <div id="progress"></div>
 </header>
-<main class="interview">
-  <div class="stack" id="question" hidden>
-    <div class="row" style="gap:4px 16px"><span class="strong" id="progress"></span><span class="muted" id="status"></span></div>
+<main class="stage focus" id="stage" hidden>
+  <section class="chat" aria-label="대화">
+    <div class="talk" id="talk">
     <h1 id="question-text"></h1>
-  </div>
-  <div class="notice" id="error" role="alert" hidden></div>
-  <div class="columns" id="columns" hidden>
-    <section class="card chat" aria-label="대화">
-      <div class="chat" id="turns" style="flex:none"></div>
+    <div class="turns" id="turns"></div>
+    <div class="checking" id="checking" role="status" hidden>
+      <strong>논문에서 근거를 찾아 답변과 비교하고 있습니다</strong>
+      <div class="label">보통 7초쯤 걸립니다.</div>
+      <div class="track" aria-hidden="true"><div></div></div>
+    </div>
+    <div class="alert" id="error" role="alert" hidden></div>
+    </div>
+    <div class="bottom">
       <form class="composer" id="composer">
-        <label for="answer" class="strong">내 답변</label>
-        <textarea id="answer" rows="3" maxlength="4000" placeholder="심사위원에게 말하듯 적어 주세요"></textarea>
-        <div class="row">
-          <button type="button" class="secondary" id="restart">이 질문 처음부터</button>
+        <label for="answer" id="answer-label">내 답변</label>
+        <textarea id="answer" rows="6" maxlength="4000" placeholder="심사위원에게 말하듯 적어 주세요"></textarea>
+        <div class="actions spread">
+          <span class="hint" id="hint"></span>
           <button type="submit" class="primary" id="send" disabled>답변 보내기</button>
         </div>
       </form>
-      <div class="composer" id="finished" hidden>
-        <div class="row" style="justify-content:flex-start">
-          <button type="button" class="primary" id="next">다음 질문으로</button>
-          <a class="primary" id="to-report" href="report.html">진단 보고서 보기</a>
-          <button type="button" class="secondary" id="again">이 질문 다시 하기</button>
-        </div>
+      <div class="actions spread" id="finished" hidden>
+        <button type="button" class="secondary" id="again">이 질문 다시 하기</button>
+        <button type="button" class="primary" id="next">다음 질문</button>
+        <a class="primary" id="to-report" href="report.html">진단 보고서 보기</a>
       </div>
-    </section>
-    <aside class="card evidence" id="evidence" aria-label="논문 근거" aria-live="polite"></aside>
-  </div>
-  <div class="row" id="empty" hidden><a class="primary" href="index.html">준비 화면으로 가기</a></div>
+    </div>
+  </section>
+  <aside class="evidence" id="evidence" aria-label="논문 근거" aria-live="polite" hidden></aside>
 </main>
-<script src="common.js"></script>
-<script src="interview.js"></script>
+<main class="empty-state" id="empty" hidden>
+  <div class="alert" id="empty-error" role="alert"></div>
+  <a class="primary" href="index.html">준비 화면으로 가기</a>
+</main>
+<script src="common.js?v=20261229-3"></script>
+<script src="interview.js?v=20261229-3"></script>
 </body>
 </html>

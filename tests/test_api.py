@@ -43,6 +43,19 @@ def test_whole_interview_and_retry_of_wrong_questions(client):
     assert again["total"] == 1 and again["question"] == "질문2"
 
 
+def test_blank_answer_view_has_no_evidence_hint(client):
+    _, c = client(["일치"], claims=0)
+    s = c.post("/sessions", json={}).json()
+    first = answer(c, s["id"], "모르겠어").json()
+    turn = first["turns"][0]
+    assert not first["finished"] and first["prompt"] == "질문1" and turn["no_claim"]
+    assert turn["head"] == "답변에서 확인할 내용을 찾지 못했습니다"
+    assert turn["note"] == "논문의 내용이나 결과를 넣어 한 문장으로 답해 주세요."
+    second = answer(c, s["id"], "ㅁㄴㅇㄹ").json()
+    assert second["finished"] and second["closing"] == "다음 질문으로 넘어갑니다. 이 질문은 보고서에 남기겠습니다."
+    assert all("근거를 찾지 못했습니다" not in t["head"] and "쪽" not in t["note"] for t in second["turns"])
+
+
 @pytest.mark.parametrize("failing", ["주장 추출", "근거 확인", "판정", "모순 재확인", "답변 제안"])
 def test_answer_can_be_sent_again_after_a_model_error(client, monkeypatch, failing):
     from defense import judge
@@ -184,3 +197,32 @@ def test_printed_page_numbers_are_found(tmp_path):
             page.insert_text((300, 800), str(i - 3))
     pdf.save(tmp_path / "a.pdf")
     assert find_page_offset(tmp_path / "a.pdf") == 4
+
+
+def test_page_image_only_for_papers_in_the_session(client, monkeypatch, tmp_path):
+    from dataclasses import replace
+    from defense.papers import Paper
+    pdf = pymupdf.open()
+    for text in ("cover", "Table 3.5 No aligned 59.4 (-19.4)"):
+        pdf.new_page().insert_text((72, 200), text)
+    pdf.save(tmp_path / "p1.pdf")
+    papers = [Paper("p1", "T", "T", "main", page_offset=1)]
+    monkeypatch.setattr(api, "settings", replace(api.settings, papers_dir=tmp_path))
+    monkeypatch.setattr(api, "current_papers", lambda: papers)
+    _, c = client(["일치"])
+    s = c.post("/sessions", json={}).json()
+    monkeypatch.setitem(api._papers, s["id"], papers)
+    url = f"/sessions/{s['id']}/page-image"
+
+    ok = c.get(url, params={"paper_id": "p1", "page": 1, "quote": "No aligned 59.4 (-19.4)", "tone": "good"})
+    assert ok.status_code == 200 and ok.headers["content-type"] == "image/png"
+    assert ok.headers["X-Quote-Found"] == "true"
+    missing = c.get(url, params={"paper_id": "p1", "page": 1, "quote": "논문에 없는 문장"})
+    assert missing.status_code == 200 and missing.headers["X-Quote-Found"] == "false"
+    assert 0 < float(ok.headers["X-Quote-Top"]) < 1 and float(missing.headers["X-Quote-Top"]) == 0
+    assert c.get(url, params={"paper_id": "../p1", "page": 1}).status_code == 404
+    assert c.get(url, params={"paper_id": "p1", "page": 2}).status_code == 404
+    assert c.get(url, params={"paper_id": "p1", "page": 0}).status_code == 422
+    assert c.get(url, params={"paper_id": "p1", "page": 1, "tone": "red"}).status_code == 422
+    assert c.get(f"/sessions/none/page-image", params={"paper_id": "p1", "page": 1}).status_code == 404
+    assert c.get("/papers/cover").headers["content-type"] == "image/png"

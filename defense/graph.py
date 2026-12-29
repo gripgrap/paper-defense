@@ -15,6 +15,9 @@ from .retrieval import search
 
 MAX_RETRIES = 2         # 근거를 못 찾았을 때 다시 찾는 횟수
 MAX_FOLLOW_UPS = 2      # 모순일 때 다시 묻는 횟수
+MAX_BLANK_REPEATS = 1   # 확인할 주장이 없는 답변에 같은 질문을 다시 묻는 횟수
+BLANK_GUIDE = "논문의 내용이나 결과를 넣어 한 문장으로 답해 주세요."
+BLANK_CLOSING = "다음 질문으로 넘어갑니다. 이 질문은 보고서에 남기겠습니다."
 FIRST_ROLES = ("main", "core")             # 처음 찾을 때 보는 글
 RETRY_ROLES = ("main", "core", "extra")    # 다시 찾을 때는 추가 참고문헌까지 봅니다
 MIN_MAIN_DOCS = 2       # 판정에 쓰는 글 4개 가운데 내 논문에서 꼭 넣는 수
@@ -33,6 +36,7 @@ class State(TypedDict, total=False):
     rechecked: bool             # 두 번째 모델이 다시 봤는지
     retries: int
     follow_ups: int
+    blank_repeats: int          # 주장이 없는 답변 때문에 다시 물은 횟수. follow_ups와 따로 셉니다
     turns: list[dict]           # 지금 질문에서 주고받은 답변과 판정
     history: list[dict]         # 끝난 질문들
 
@@ -41,7 +45,7 @@ def make_questions(state: State) -> dict:
     # 틀린 질문만 다시 연습할 때는 질문을 받아서 시작합니다
     weak_points = state.get("weak_points") or questions.make_questions()
     return {"weak_points": weak_points, "current": 0, "prompt": weak_points[0]["question"],
-            "follow_ups": 0, "turns": [], "history": []}
+            "follow_ups": 0, "blank_repeats": 0, "turns": [], "history": []}
 
 
 def ask(state: State) -> dict:
@@ -59,6 +63,11 @@ def extract(state: State) -> dict:
     claims, more = judge.extract_claims(question, state["answer"])
     return {"more_claims": more, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
                                              "finding": None} for c in claims]}
+
+
+def after_extract(state: State) -> str:
+    # 주장이 없으면 찾을 것도 가릴 것도 없으므로 바로 기록합니다. 단어로 거르지 않고 주장 수만 봅니다
+    return "retrieve" if state["claims"] else "record"
 
 
 def _earlier_answers(state: State) -> list[Document]:
@@ -173,18 +182,30 @@ def _trace(state: State) -> list[str]:
 
 
 def record(state: State) -> dict:
-    note = state["note"] or ("답변에서 논문으로 확인할 주장을 찾지 못했습니다." if not state["claims"] else "")
+    no_claim = not state["claims"]
+    if no_claim:        # 정답이나 쪽수 힌트 없이 다시 답하는 방법만 알립니다
+        note = BLANK_CLOSING if state.get("blank_repeats", 0) >= MAX_BLANK_REPEATS else BLANK_GUIDE
+    else:
+        note = state["note"]
     if state["more_claims"]:
         note = f"{note} 답변에 확인할 내용이 많아 중요한 {judge.MAX_CLAIMS}가지만 확인했습니다.".strip()
     turn = {"prompt": state["prompt"], "answer": state["answer"], "verdict": state["verdict"] or judge.NO_EVIDENCE,
-            "findings": state["findings"], "note": note, "partial": state["more_claims"], "trace": _trace(state)}
+            "findings": state["findings"], "note": note, "partial": state["more_claims"], "trace": _trace(state),
+            "no_claim": no_claim}
     return {"turns": state["turns"] + [turn], "verdict": turn["verdict"]}
 
 
 def after_record(state: State) -> str:
+    if state["turns"][-1]["no_claim"]:
+        return "repeat" if state.get("blank_repeats", 0) < MAX_BLANK_REPEATS else "next_question"
     # 모순은 최대 2회, 참고문헌과만 다르면 이유를 한 번만 묻습니다
     limit = {judge.CONTRADICTION: MAX_FOLLOW_UPS, judge.REFERENCE_DIFFERS: 1}.get(state["verdict"], 0)
     return "follow_up" if state["follow_ups"] < limit else "next_question"
+
+
+def repeat(state: State) -> dict:
+    """같은 말(모순 재질문 중이었다면 그 재질문)을 그대로 다시 묻습니다. follow_ups는 바꾸지 않습니다."""
+    return {"blank_repeats": state.get("blank_repeats", 0) + 1}
 
 
 def follow_up(state: State) -> dict:
@@ -205,7 +226,7 @@ def next_question(state: State) -> dict:
     point = state["weak_points"][state["current"]]
     history = state["history"] + [{**point, "turns": state["turns"]}]
     current = state["current"] + 1
-    update = {"history": history, "current": current, "follow_ups": 0, "turns": []}
+    update = {"history": history, "current": current, "follow_ups": 0, "blank_repeats": 0, "turns": []}
     if current < len(state["weak_points"]):
         update["prompt"] = state["weak_points"][current]["question"]
     return update
@@ -228,26 +249,27 @@ def restart_question(graph, config: dict, number: int) -> None:
     if current not in (state["current"], state["current"] - 1) or not 0 <= current < len(state["weak_points"]):
         raise ValueError("지금 질문이나 방금 끝난 질문만 다시 할 수 있습니다.")
     graph.update_state(config, {"current": current, "history": state["history"][:current], "turns": [],
-                                "follow_ups": 0, "prompt": state["weak_points"][current]["question"]},
+                                "follow_ups": 0, "blank_repeats": 0, "prompt": state["weak_points"][current]["question"]},
                        as_node="next_question")
     graph.invoke(None, config)
 
 
 def build_graph(checkpointer=None):
     graph = StateGraph(State)
-    for node in (make_questions, ask, extract, retrieve, grade, rewrite, judge_claims, recheck, record, follow_up, next_question,
-                 write_advice):
+    for node in (make_questions, ask, extract, retrieve, grade, rewrite, judge_claims, recheck, record, repeat, follow_up,
+                 next_question, write_advice):
         graph.add_node(node.__name__, node)
     graph.add_edge(START, "make_questions")
     graph.add_edge("make_questions", "ask")
     graph.add_edge("ask", "extract")
-    graph.add_edge("extract", "retrieve")
+    graph.add_conditional_edges("extract", after_extract, ["retrieve", "record"])
     graph.add_edge("retrieve", "grade")
     graph.add_conditional_edges("grade", after_grade, ["rewrite", "judge_claims"])
     graph.add_edge("rewrite", "retrieve")
     graph.add_conditional_edges("judge_claims", after_judge, ["recheck", "rewrite", "record"])
     graph.add_edge("recheck", "record")
-    graph.add_conditional_edges("record", after_record, ["follow_up", "next_question"])
+    graph.add_conditional_edges("record", after_record, ["repeat", "follow_up", "next_question"])
+    graph.add_edge("repeat", "ask")
     graph.add_edge("follow_up", "ask")
     graph.add_conditional_edges("next_question", after_next, ["ask", "write_advice"])
     graph.add_edge("write_advice", END)

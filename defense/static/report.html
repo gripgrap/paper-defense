@@ -6,37 +6,42 @@
 <title>진단 보고서 - 논문 디펜스 심문관</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261229-3">
 </head>
 <body>
 <header>
-  <div class="bar">
-    <div class="brand">논문 디펜스 심문관</div>
-    <nav aria-label="화면 이동">
-      <a href="index.html">준비</a>
-      <a href="interview.html">심문</a>
-      <a href="report.html" aria-current="page">진단 보고서</a>
-    </nav>
-  </div>
+  <a class="brand" href="index.html">논문 디펜스 심문관</a>
+  <span class="muted" id="paper"></span>
 </header>
-<main>
-  <div class="stack" id="summary" hidden>
-    <h1 id="headline"></h1>
-    <p class="lead" id="paper"></p>
+<main class="result" id="result" hidden>
+  <div class="hero">
+    <div>
+      <h1 id="headline"></h1>
+      <p class="lead" id="summary"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="retry">보완할 질문만 다시 연습</button>
+        <button type="button" class="secondary" id="save">보고서 저장</button>
+      </div>
+      <div class="alert" id="error" role="alert" hidden></div>
+    </div>
+    <section class="reread" id="reread" aria-label="다시 읽을 쪽" hidden>
+      <h2>다시 읽을 쪽</h2>
+      <div class="marks" id="marks"></div>
+      <div class="pages" id="pages" role="img"></div>
+    </section>
   </div>
-  <div class="notice" id="error" role="alert" hidden></div>
-  <section class="items" id="to-fix" aria-label="고칠 답변"></section>
-  <section class="card" id="correct" hidden>
-    <h2 style="margin-bottom:12px">처음부터 맞은 답변</h2>
-    <ul class="plain correct" id="correct-list"></ul>
+  <section class="groups" id="groups" aria-label="질문별 결과"></section>
+  <section class="section" id="needs" hidden>
+    <h2>추가 연습 필요</h2>
+    <ul class="items" id="needs-list"></ul>
   </section>
-  <div class="row" id="actions" hidden>
-    <button type="button" class="primary" id="retry">틀린 질문만 다시 연습</button>
-    <button type="button" class="secondary" id="save">보고서 저장</button>
-  </div>
-  <div class="row" id="empty" hidden><a class="primary" href="interview.html">심문 화면으로 가기</a></div>
+  <div class="section" id="folders"></div>
 </main>
-<script src="common.js"></script>
-<script src="report.js"></script>
+<main class="empty-state" id="empty" hidden>
+  <div class="alert" id="empty-error" role="alert"></div>
+  <a class="primary" href="interview.html">심문 화면으로 가기</a>
+</main>
+<script src="common.js?v=20261229-3"></script>
+<script src="report.js?v=20261229-3"></script>
 </body>
 </html>

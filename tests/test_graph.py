@@ -5,7 +5,7 @@ from langgraph.types import Command
 
 from defense import graph as g
 from defense import judge, llm, questions
-from defense.report import make_report
+from defense.report import make_report, report_items
 
 MAIN = "Removing both features causes the performance to drop dramatically."
 CORE = "The reference paper reports an accuracy of 73.6 on the test set."
@@ -17,10 +17,12 @@ def doc(text, role, page):
 
 
 class Fake:
-    """relations: 판정을 부를 때마다 차례로 돌려줄 결과. 마지막 값은 계속 씁니다."""
+    """relations: 판정을 부를 때마다 차례로 돌려줄 결과. 마지막 값은 계속 씁니다.
+    claims: 답변마다 뽑을 주장 수. 목록이면 relations처럼 차례로 씁니다."""
 
     def __init__(self, monkeypatch, relations, confirm=True, claims=1, enough=(True,)):
-        self.relations, self.confirm, self.n_claims = list(relations), confirm, claims
+        self.relations, self.confirm = list(relations), confirm
+        self.n_claims = list(claims) if isinstance(claims, list) else [claims]
         self.enough = list(enough)
         self.roles, self.steps = [], []
         monkeypatch.setattr(questions, "make_questions", lambda: [
@@ -39,7 +41,8 @@ class Fake:
         self.steps.append(step)
         prompt.format_messages(**v)
         if schema is judge.Claims:
-            return schema(claims=[{"claim": f"주장{i}", "query": "q"} for i in range(self.n_claims)])
+            n = self.n_claims.pop(0) if len(self.n_claims) > 1 else self.n_claims[0]
+            return schema(claims=[{"claim": f"주장{i}", "query": "q"} for i in range(n)])
         if schema is judge.NewQuery:
             return schema(query="other")
         if schema is judge.Grade:
@@ -133,8 +136,70 @@ def test_found_claims_are_kept_while_missing_ones_are_searched_again(monkeypatch
 
 def test_answer_without_claims_skips_search(monkeypatch):
     f = Fake(monkeypatch, ["일치"], claims=0)
-    f.answer("모르겠습니다")
-    assert f.last["verdict"] == "근거 없음" and f.last["note"] and f.roles == []
+    s = f.answer("모르겠습니다")
+    assert f.last["verdict"] == "근거 없음" and f.last["no_claim"] and f.last["note"] == g.BLANK_GUIDE
+    assert f.roles == [] and f.steps == ["주장 추출"]
+    assert s["current"] == 0 and s["prompt"] == "질문1" and s["follow_ups"] == 0 and s["blank_repeats"] == 1
+
+
+def _tags(history):
+    return {i["number"]: i["tag"] for i in report_items(history)}
+
+
+def test_two_blank_answers_move_on_as_not_answered(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], claims=0)
+    f.answer("모르겠어")
+    s = f.answer("ㅁㄴㅇㄹ")
+    assert s["current"] == 1 and s["blank_repeats"] == 0 and s["prompt"] == "질문2"
+    assert s["history"][0]["turns"][-1]["note"] == g.BLANK_CLOSING
+    f.n_claims = [1]
+    s = f.answer()
+    assert _tags(s["history"]) == {1: "답변하지 못함", 2: "처음부터 일치"}
+    assert s["history"][0]["advice"] == judge.BLANK_ADVICE
+    record = make_report(s["history"]).split("# 심문 기록")[1]
+    assert record.count("판정: 답변하지 못함") == 2 and "판정: 근거 없음" not in record
+    assert s["history"][0]["turns"][0]["verdict"] == "근거 없음"     # 내부 판정 값은 그대로입니다
+
+
+def test_blank_then_correct_answer_is_supported(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], claims=[0, 1])
+    f.answer("모르겠어")
+    s = f.answer("둘 다 빼면 크게 떨어집니다")
+    assert s["current"] == 1 and [t["verdict"] for t in s["history"][0]["turns"]] == ["근거 없음", "일치"]
+    assert _tags(s["history"])[1] == "처음부터 일치"
+
+
+def test_blank_answer_does_not_use_up_contradiction_follow_ups(monkeypatch):
+    """모순, 무응답, 모순, 모순: 모순 재질문은 그대로 두 번 하고, 무응답 뒤에는 같은 재질문을 다시 묻습니다."""
+    f = Fake(monkeypatch, ["어긋남"], claims=[1, 0, 1, 1])
+    s = f.answer("거의 그대로입니다")
+    pressed = s["prompt"]
+    assert s["follow_ups"] == 1 and "47쪽" in pressed
+    s = f.answer("모르겠어")
+    assert s["follow_ups"] == 1 and s["blank_repeats"] == 1 and s["prompt"] == pressed
+    s = f.answer("그래도 그대로입니다")
+    assert s["current"] == 0 and s["follow_ups"] == 2
+    s = f.answer("역시 그대로입니다")
+    assert s["current"] == 1
+    turns = s["history"][0]["turns"]
+    assert [t["verdict"] for t in turns] == ["모순", "근거 없음", "모순", "모순"]
+    assert [t["prompt"] for t in turns[1:3]] == [pressed, pressed]
+
+
+def test_contradiction_stays_after_two_blank_answers(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남"], claims=[1, 0, 0])
+    f.answer("거의 그대로입니다")
+    f.answer("모르겠어")
+    s = f.answer("잘 기억나지 않습니다")
+    assert s["current"] == 1 and len(s["history"][0]["turns"]) == 3
+    item = next(i for i in report_items(s["history"]) if i["number"] == 1)
+    assert item["tag"] == "모순이 남음" and item["last_answer"] == "거의 그대로입니다"
+
+
+def test_claim_without_evidence_is_still_no_evidence(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], enough=[False])
+    s = f.answer("유의성 검정을 했습니다")
+    assert f.last["verdict"] == "근거 없음" and not f.last["no_claim"] and s["current"] == 1
 
 
 def test_contradiction_with_an_earlier_answer(monkeypatch):
