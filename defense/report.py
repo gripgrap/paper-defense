@@ -26,13 +26,25 @@ def _locations(turns: list[dict]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def lead_evidence(turn: dict) -> dict | None:
+    """판정을 이끈 근거 하나. 결과 화면이 논문 그림을 그릴 때 씁니다."""
+    order = {"어긋남": 0, "일치": 1}
+    found = sorted((f for f in turn["findings"] if f["evidence"]), key=lambda f: order.get(f["relation"], 2))
+    if not found:
+        return None
+    evidence = found[0]["evidence"]
+    return {"relation": found[0]["relation"], "paper_id": evidence.get("paper_id", ""), "page": evidence["page"],
+            "quote": evidence["quote"], "location": location(evidence)}
+
+
 def report_items(history: list[dict]) -> list[dict]:
     items = []
     for number, item in enumerate(history, 1):
         first, last = item["turns"][0], item["turns"][-1]
         tag = _TAGS.get(last["verdict"]) or (FIRST_TRY if len(item["turns"]) == 1 else FIXED)
         items.append({"number": number, "topic": item["topic"], "question": item["question"], "tag": tag,
-                      "first_answer": first["answer"], "locations": _locations(item["turns"]),
+                      "first_answer": first["answer"], "last_answer": last["answer"], "evidence": lead_evidence(last),
+                      "locations": _locations(item["turns"]),
                       "advice": item.get("advice", ""), "partial": last["partial"]})
     return sorted(items, key=lambda i: _ORDER.index(i["tag"]))
 

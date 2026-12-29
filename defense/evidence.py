@@ -58,6 +58,7 @@ def to_evidence(doc: Document, quote: str) -> dict:
     shown = re.sub(r"\s*\|\s*", " / ", " ".join(quote.split())).strip(" /")     # 표의 칸 구분을 읽기 쉽게 바꿉니다
     return {"text": doc.page_content, "quote": shown, "role": doc.metadata["role"],
             "title": doc.metadata["title"], "page": doc.metadata.get("page"),
+            "paper_id": doc.metadata.get("paper_id", ""),
             "place": _place(quote, doc) if doc.metadata["role"] != "history" else "",
             "chunk_id": doc.metadata["chunk_id"]}
 

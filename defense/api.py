@@ -7,9 +7,10 @@ import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 import requests
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from openai import OpenAIError
@@ -21,6 +22,7 @@ from .graph import build_graph, restart_question, run_config
 from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
 from .llm import LLMFormatError
+from .page_image import render
 from .papers import Paper, current_papers
 from .report import FIRST_TRY, make_report, needs_work, report_items
 
@@ -91,7 +93,9 @@ def turn_view(turn: dict) -> dict:
     order = {"어긋남": 0, "없음": 1, "일치": 2}
     findings = [{"claim": f["claim"], "relation": f["relation"], "reason": f["reason"],
                  "location": location(f["evidence"]) if f["evidence"] else "",
-                 "quote": f["evidence"]["quote"] if f["evidence"] else ""}
+                 "quote": f["evidence"]["quote"] if f["evidence"] else "",
+                 "paper_id": f["evidence"].get("paper_id", "") if f["evidence"] else "",
+                 "page": f["evidence"]["page"] if f["evidence"] else None}
                 for f in sorted(turn["findings"], key=lambda f: order[f["relation"]])]
     return {"prompt": turn["prompt"], "answer": turn["answer"], "verdict": turn["verdict"], "head": head,
             "note": turn["note"], "trace": turn["trace"], "findings": findings}
@@ -138,6 +142,27 @@ def post_papers(main: UploadFile | None = File(None), references: list[UploadFil
     except UploadError as e:
         raise HTTPException(400, str(e)) from e
     return library.status()
+
+
+def _pdf(paper: Paper) -> tuple[str, float]:
+    """경로는 사용자가 보낸 값이 아니라 저장된 논문 목록에서 만듭니다."""
+    path = settings.papers_dir / paper.filename
+    if not path.is_file():
+        raise HTTPException(404, "논문 파일을 찾을 수 없습니다.")
+    return str(path), path.stat().st_mtime
+
+
+@app.get("/papers/cover")
+def get_cover() -> Response:
+    """시작 화면에 보여 줄 주 논문의 첫 쪽입니다."""
+    if library.indexing:
+        raise HTTPException(409, "논문을 읽는 중입니다.")
+    main = next((p for p in current_papers() if p.role == "main"), None)
+    if main is None:
+        raise HTTPException(404, "올라 있는 논문이 없습니다.")
+    path, mtime = _pdf(main)
+    image, *_ = render(path, 0, "", "bad", True, mtime)
+    return Response(image, media_type="image/png")
 
 
 def _require_key() -> None:
@@ -210,6 +235,25 @@ def post_restart(session_id: str, request: RestartRequest) -> dict:
         except ValueError as e:
             raise HTTPException(409, str(e)) from e
         return current_view(graph.get_state(config).values)
+
+
+@app.get("/sessions/{session_id}/page-image")
+def get_page_image(session_id: str, paper_id: str, page: int = Query(ge=1), quote: str = Query("", max_length=4000),
+                   tone: Literal["bad", "good"] = "bad") -> Response:
+    # 그림 여러 장을 함께 부르므로 답변용 잠금은 쓰지 않습니다
+    if session_id not in _papers:
+        raise HTTPException(404, "심문을 찾을 수 없습니다. 서버를 다시 켜면 기록이 지워지므로 새로 시작해 주세요.")
+    paper = next((p for p in _papers[session_id] if p.id == paper_id), None)
+    if paper is None:
+        raise HTTPException(404, "이 심문에 올라 있지 않은 논문입니다.")
+    _require_same_papers(session_id)        # 색인이 PDF를 다시 쓰는 중에는 열지 않습니다
+    path, mtime = _pdf(paper)
+    try:
+        image, found, top = render(path, page + paper.page_offset - 1, quote, tone, False, mtime)
+    except IndexError as e:
+        raise HTTPException(404, "논문에 없는 쪽입니다.") from e
+    return Response(image, media_type="image/png",
+                    headers={"X-Quote-Found": "true" if found else "false", "X-Quote-Top": f"{top:.4f}"})
 
 
 def _finished_history(config: dict) -> list[dict]:
