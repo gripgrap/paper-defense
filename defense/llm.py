@@ -14,8 +14,8 @@ from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
-# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다. 근거 확인은 120B로 비교한 뒤 넣을지 정합니다
-FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기"})
+# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다
+FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기", "근거 확인"})
 fast_mode = os.getenv("RNGD_FAST") == "1"      # .env로 켜거나, eval_answers의 --fast가 켭니다
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 

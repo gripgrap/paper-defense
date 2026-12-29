@@ -169,7 +169,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true", help="논문을 통째로 넣은 LLM을 잽니다")
     parser.add_argument("--same-docs", action="store_true", help="비교군과 같은 문서 3편에서만 찾습니다")
-    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기만 짧게 생각합니다")
+    parser.add_argument("--fast", action="store_true", help="주장 추출, 검색어 바꾸기, 근거 확인만 짧게 생각합니다")
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
     if args.fast and args.baseline:
