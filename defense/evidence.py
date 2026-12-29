@@ -5,11 +5,15 @@ from langchain_core.documents import Document
 
 MIN_QUOTE_LENGTH = 12
 _SECTION = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+[A-Z][^\n]{0,90}$")
+_CHAPTER = re.compile(r"^Chapter (\d+)$")     # 장 제목 문단. 그 장의 첫 절이 나오기 전까지 위치를 정합니다
 _TABLE = re.compile(r"^Table (\d+(?:\.\d+)?)\s*[:.](?!\d)")   # "Table 6.1 shows …" 같은 본문은 표 제목이 아닙니다
 
 
 def section_number(paragraph: str) -> str:
-    """절 제목이면 번호를 돌려줍니다. 예: '3.3.3.3 Ablation studies' -> '3.3.3.3'"""
+    """절 제목이면 번호를 돌려줍니다. 예: '3.3.3.3 Ablation studies' -> '3.3.3.3', 'Chapter 5' -> '5장'"""
+    chapter = _CHAPTER.match(paragraph.strip())
+    if chapter:
+        return f"{chapter.group(1)}장"
     match = _SECTION.match(paragraph.strip())
     return match.group(1) if match and not paragraph.strip().endswith(".") else ""
 
@@ -39,7 +43,7 @@ def quote_exists(quote: str, doc: Document) -> bool:
 
 
 def _place(quote: str, doc: Document) -> str:
-    """인용문이 들어 있는 표나 절. 예: '표 3.5', '3.3.3.3절'"""
+    """인용문이 들어 있는 표나 절. 예: '표 3.5', '3.3.3.3절', '5장'"""
     section, table = doc.metadata.get("section", ""), ""
     for paragraph in doc.page_content.split("\n\n"):
         caption = _TABLE.match(paragraph)
@@ -50,7 +54,9 @@ def _place(quote: str, doc: Document) -> str:
         section = section_number(paragraph) or section
         if _normalize(quote) in _normalize(paragraph):
             break
-    return f"표 {table}" if table else f"{section}절" if section else ""
+    if table:
+        return f"표 {table}"
+    return section if section.endswith("장") else f"{section}절" if section else ""
 
 
 def to_evidence(doc: Document, quote: str) -> dict:
