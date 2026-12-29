@@ -161,6 +161,12 @@ textarea{width:100%;padding:18px 20px;border:1px solid var(--field);border-radiu
 .two .source-row strong{font-weight:400}
 .advice{margin-top:20px;background:var(--panel);padding:18px 22px}
 .advice strong{display:block;font-weight:600}
+.advice .label{margin-top:12px}
+.advice .points{margin-top:4px;padding-left:22px}
+.advice .note{margin-top:8px}
+.advice .source{margin-top:4px;font-size:15px;line-height:1.5;color:var(--muted)}
+.advice .frame{margin-top:4px}
+.advice .blank{background:var(--good-tint);color:var(--accent);font-weight:600;padding:1px 4px;border-radius:4px}
 .folder{border-top:1px solid var(--line)}
 .folder:last-of-type{border-bottom:1px solid var(--line)}
 .folder>summary{padding:28px 0;font-size:22px;font-weight:700;line-height:1.4}

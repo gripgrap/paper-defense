@@ -4,6 +4,7 @@ from langchain_core.documents import Document
 from langgraph.types import Command
 
 from defense import graph as g
+from defense import guide
 from defense import judge, llm, questions
 from defense.report import make_report, report_items
 
@@ -28,8 +29,14 @@ class Fake:
         monkeypatch.setattr(questions, "make_questions", lambda: [
             {"kind": "공통", "topic": f"주제{i}", "question": f"질문{i}", "basis": None} for i in (1, 2)])
         monkeypatch.setattr(g, "search", self.search)
+        monkeypatch.setattr(guide, "search", self.search)
+        monkeypatch.setattr(guide, "stored_chunk", lambda chunk_id, role: None)
+        monkeypatch.setattr(guide, "previous_chunk", lambda doc: None)
+        # 보고서의 답변에 쓸 문장. 테스트에서 바꿔 끼우거나 예외를 넣을 수 있습니다
+        self.picks = guide.Picks(sentences=[{"source": 1, "quote": MAIN, "meaning": "두 특징을 모두 빼면 성능이 크게 떨어집니다."}])
         monkeypatch.setattr(g, "log_call", lambda *a: None)
         monkeypatch.setattr(judge, "call_json", self.call)
+        monkeypatch.setattr(guide, "call_json", self.call)
         self.graph, self.config = g.build_graph(), g.run_config("t")
         self.state = self.graph.invoke({}, self.config)
 
@@ -49,6 +56,10 @@ class Fake:
             return schema(enough=self.enough.pop(0) if len(self.enough) > 1 else self.enough[0])
         if schema is judge.Advice:
             return schema(advice="제안")
+        if schema is guide.Picks:
+            if isinstance(self.picks, Exception):
+                raise self.picks
+            return self.picks
         if schema is judge.Check:
             if self.confirm == "broken":
                 raise llm.LLMFormatError("x")

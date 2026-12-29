@@ -1,5 +1,7 @@
 const PARTIAL = '중요한 내용만 확인했습니다. 나머지는 직접 확인하세요.';
 const FIXED = '고쳐서 일치';
+const FRAME_NOTE = '빈칸은 내 말로 채우세요. 이미 위 문장에 있는 내용이면 지워도 됩니다.';
+const TRANSLATION_NOTE = '답변 틀의 논문 내용은 아래 원문의 자동 번역입니다.';
 
 function showError(message) {
   $('#error').replaceChildren();
@@ -79,6 +81,41 @@ function evidenceColumn(item, papers, tone) {
   return column;
 }
 
+// 보고서 md, PDF와 같은 내용입니다. 아직 만들지 않은 예전 기록은 advice를 그대로 보여 줍니다
+function guideBox(item) {
+  const box = el('div', 'advice');
+  box.append(el('strong', '', '이렇게 답하세요'));
+  const guide = item.guide;
+  if (!guide) {
+    box.append(item.advice);
+    return box;
+  }
+  const tips = el('ol', 'points');
+  tips.append(...guide.tips.map((tip) => el('li', '', tip)));
+  box.append(tips);
+  if (guide.correction) {
+    const c = guide.correction;
+    // 판정 때 쓴 이유를 그대로 씁니다. 이유를 쓸 수 없으면 서버가 비워 두고 원문을 보여 줍니다
+    const text = c.reason ? `${c.reason} (${c.location})` : `“${c.quote}” (${c.location})`;
+    box.append(el('div', 'label', '바로잡을 부분'), el('p', 'frame', text));
+  }
+  if (guide.frame.length) {
+    const frame = el('p', 'frame');
+    guide.frame.forEach((part, i) => frame.append(i ? ' ' : '', part.blank ? el('mark', 'blank', part.text) : part.text));
+    box.append(el('div', 'label', '답변 틀'), frame, el('p', 'note', FRAME_NOTE));
+  }
+  if (guide.sentences.length) {
+    box.append(el('div', 'label', '답변에 쓸 논문 문장'));
+    if (guide.frame.length) box.append(el('p', 'note', TRANSLATION_NOTE));
+    box.append(...guide.sentences.map((s) => {
+      const row = el('p', 'source', `“${s.quote}” `);
+      row.append(el('span', 'muted', `(${s.location})`));
+      return row;
+    }));
+  }
+  return box;
+}
+
 function needsItem(item, papers) {
   const li = el('li', 'item');
   const head = el('div', 'item-head');
@@ -86,9 +123,7 @@ function needsItem(item, papers) {
   const two = el('div', 'two');
   two.append(quoted('마지막 답변', item.last_answer));
   if (item.tag !== '답변하지 못함') two.append(evidenceColumn(item, papers, 'bad'));     // 확인할 내용이 없어 찾지 않았습니다
-  const advice = el('p', 'advice');
-  advice.append(el('strong', '', '이렇게 답하세요'), item.advice);
-  li.append(head, two, advice);
+  li.append(head, two, guideBox(item));
   if (item.partial) li.append(el('p', 'note', PARTIAL));
   return li;
 }
@@ -103,7 +138,7 @@ function fixedItem(item, papers) {
   answers.append(first, last);
   const proof = el('div', 'two');
   proof.append(evidenceColumn(item, papers, 'good'), el('div'));
-  box.append(el('h3', '', item.question), answers, proof);
+  box.append(el('h3', '', item.question), answers, proof, guideBox(item));
   return box;
 }
 
@@ -182,6 +217,8 @@ async function load() {
   } catch (error) {
     $('#empty-error').replaceChildren(icon('bad'), el('div', '', error.message));
     $('#empty').hidden = false;
+  } finally {
+    $('#loading').hidden = true;
   }
 }
 load();

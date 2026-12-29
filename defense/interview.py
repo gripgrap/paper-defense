@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from .config import PROJECT_DIR, require_api_key
 from .graph import build_graph, run_config
+from .guide import add_guides
 from .llm import LLMFormatError
 from .report import describe_turn, make_report
 
@@ -46,7 +47,7 @@ def main() -> None:
 
     path = PROJECT_DIR / "logs" / "report.md"
     path.parent.mkdir(exist_ok=True)
-    path.write_text(make_report(state["history"]), encoding="utf-8")
+    path.write_text(make_report(add_guides(state["history"])), encoding="utf-8")
     print(f"\n심문이 끝났습니다. 진단 보고서: {path}")
 
 

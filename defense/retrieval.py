@@ -30,6 +30,28 @@ def clear_bm25_index() -> None:
     _bm25_index.cache_clear()
 
 
+_CHUNK_ORDER = re.compile(r"-p(\d+)-(\d+)$")     # chunk_id는 "논문-p인쇄쪽수-그 쪽 안의 순번"입니다
+
+
+def _order(doc: Document) -> tuple[int, int]:
+    match = _CHUNK_ORDER.search(doc.metadata["chunk_id"])
+    return (int(match[1]), int(match[2])) if match else (0, 0)
+
+
+def stored_chunk(chunk_id: str, role: str) -> Document | None:
+    """색인에 저장된 조각. 근거 기록에는 없는 절 번호 같은 정보를 다시 얻을 때 씁니다."""
+    docs, _ = _bm25_index((role,))
+    return next((d for d in docs if d.metadata["chunk_id"] == chunk_id), None)
+
+
+def previous_chunk(doc: Document) -> Document | None:
+    """같은 논문에서 바로 앞 조각. 조각만 보면 무엇에 대한 설명인지 모를 때 함께 봅니다."""
+    docs, _ = _bm25_index((doc.metadata["role"],))
+    key = _order(doc)
+    before = [d for d in docs if d.metadata.get("paper_id") == doc.metadata.get("paper_id") and _order(d) < key]
+    return max(before, key=_order) if before else None
+
+
 def bm25_search(query: str, k: int, roles: tuple[str, ...]) -> list[Document]:
     docs, index = _bm25_index(tuple(sorted(roles)))
     if index is None:

@@ -1,4 +1,5 @@
 """논문 쪽을 그림으로 만들고 근거 문장에 색을 칠합니다."""
+import re
 import unicodedata
 from functools import lru_cache
 
@@ -12,6 +13,26 @@ PRINT_WIDTH = 1000  # A4 본문 폭(약 480pt)에 넣었을 때 약 150dpi
 def _letters(text: str) -> str:
     """띄어쓰기, 줄바꿈 하이픈, 표의 칸 구분을 무시하고 글자와 숫자만 남깁니다."""
     return "".join(ch for ch in unicodedata.normalize("NFKC", text).lower() if ch.isalnum())
+
+
+def lost_exponents(page):
+    """'2²⁴'가 '224'로 붙어 읽히는 숫자를 찾습니다."""
+    found = set()
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            spans = [s for s in line["spans"] if s["text"].strip()]
+            for a, b in zip(spans, spans[1:]):
+                base, power = re.search(r"\d+$", a["text"]), re.match(r"\d+", b["text"])
+                if base and power and b["size"] < a["size"] * 0.85:
+                    found.add(base[0] + power[0])
+    return found
+
+
+@lru_cache(maxsize=64)
+def exponents_on(path: str, page_index: int, mtime: float = 0) -> frozenset[str]:
+    """그 쪽에서 지수가 붙어 읽힌 숫자. mtime은 render와 같이 PDF가 바뀌면 새로 읽게 하는 기준입니다."""
+    with pymupdf.open(path) as pdf:
+        return frozenset(lost_exponents(pdf[page_index])) if 0 <= page_index < len(pdf) else frozenset()
 
 
 def find_words(page: pymupdf.Page, quote: str) -> list[pymupdf.Rect]:

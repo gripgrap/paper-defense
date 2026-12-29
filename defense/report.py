@@ -5,6 +5,8 @@ from .judge import CONTRADICTION, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 FIXED = "고쳐서 일치"
 FIRST_TRY = "처음부터 일치"
 NO_ANSWER = "답변하지 못함"
+FRAME_NOTE = "빈칸은 내 말로 채우세요. 이미 위 문장에 있는 내용이면 지워도 됩니다."
+TRANSLATION_NOTE = "답변 틀의 논문 내용은 아래 원문의 자동 번역입니다."
 _TAGS = {CONTRADICTION: "모순이 남음", REFERENCE_DIFFERS: REFERENCE_DIFFERS, NO_EVIDENCE: NO_EVIDENCE}
 _ORDER = ["모순이 남음", REFERENCE_DIFFERS, NO_EVIDENCE, NO_ANSWER, FIXED, FIRST_TRY]     # 급한 것부터
 
@@ -52,12 +54,43 @@ def report_items(history: list[dict]) -> list[dict]:
         items.append({"number": number, "topic": item["topic"], "question": item["question"], "tag": tag,
                       "first_answer": first["answer"], "last_answer": last["answer"], "evidence": lead_evidence(last),
                       "locations": _locations(item["turns"]),
-                      "advice": item.get("advice", ""), "partial": last["partial"]})
+                      "advice": item.get("advice", ""), "guide": item.get("guide"), "partial": last["partial"]})
     return sorted(items, key=lambda i: _ORDER.index(i["tag"]))
 
 
 def needs_work(item: dict) -> bool:
     return item["tag"] not in (FIXED, FIRST_TRY)
+
+
+def where(item: dict) -> str:
+    """보고서 md와 PDF의 '근거 위치'."""
+    if item["tag"] == NO_ANSWER:
+        return "답변에 확인할 내용이 없어 찾지 않음"
+    return ", ".join(item["locations"]) or "뒷받침하는 문장을 찾지 못함"
+
+
+def correction_text(correction: dict) -> str:
+    """판정 때 쓴 이유와 위치. 이유를 쓸 수 없으면 원문과 위치입니다."""
+    if correction["reason"]:
+        return f"{correction['reason']} ({correction['location']})"
+    return f"“{correction['quote']}” ({correction['location']})"
+
+
+def guide_lines(item: dict) -> list[str]:
+    """'이렇게 답하세요', 답변 틀, 답변에 쓸 논문 문장. 결과 화면, PDF와 같은 순서입니다.
+    아직 만들지 않은 예전 기록은 advice를 그대로 씁니다."""
+    guide = item.get("guide")
+    if guide is None:
+        return [f"**이렇게 답하세요:** {item['advice']}", ""]
+    lines = ["**이렇게 답하세요**", ""] + [f"{n}. {tip}" for n, tip in enumerate(guide["tips"], 1)] + [""]
+    if guide.get("correction"):
+        lines += ["**바로잡을 부분**", "", f"{correction_text(guide['correction'])}", ""]
+    if guide["frame"]:
+        lines += ["**답변 틀**", "", " ".join(part["text"] for part in guide["frame"]), "", FRAME_NOTE, ""]
+    if guide["sentences"]:
+        lines += ["**답변에 쓸 논문 문장**", ""] + ([TRANSLATION_NOTE, ""] if guide["frame"] else [])
+        lines += [f"- “{s['quote']}” ({s['location']})" for s in guide["sentences"]] + [""]
+    return lines
 
 
 def make_report(history: list[dict]) -> str:
@@ -66,11 +99,11 @@ def make_report(history: list[dict]) -> str:
     for i in items:
         lines += [f"## {i['topic']}: {i['tag']}", "", f"**질문:** {i['question']}", "",
                   f"**처음 답변:** {i['first_answer']}", "",
-                  f"**근거 위치:** {', '.join(i['locations']) or '뒷받침하는 문장을 찾지 못함'}", ""]
+                  f"**근거 위치:** {where(i)}", ""]
         if i["partial"]:
             lines += ["중요한 내용만 확인했습니다. 답변의 나머지는 직접 확인하세요.", ""]
         if i["tag"] != FIRST_TRY:
-            lines += [f"**이렇게 답하세요:** {i['advice']}", ""]
+            lines += guide_lines(i)
     lines += ["# 심문 기록", ""]
     for number, item in enumerate(history, 1):
         lines += [f"## {number}. {item['question']}", ""]

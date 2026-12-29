@@ -3,6 +3,7 @@ import csv
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -24,16 +25,20 @@ class LLMFormatError(RuntimeError):
     pass
 
 
+_log_lock = threading.Lock()      # 보고서의 답변 방향을 두 개씩 동시에 만들 때 줄이 섞이지 않게 합니다
+
+
 def log_call(step: str, model: str, seconds: float, usage: dict | None = None) -> None:
     LOG_PATH.parent.mkdir(exist_ok=True)
-    is_new = not LOG_PATH.exists()
-    with LOG_PATH.open("a", newline="", encoding="utf-8-sig" if is_new else "utf-8") as f:
-        writer = csv.writer(f)
-        if is_new:
-            writer.writerow(_LOG_FIELDS)
-        usage = usage or {}
-        writer.writerow([datetime.now().isoformat(timespec="seconds"), step, model, f"{seconds:.2f}",
-                         usage.get("input_tokens", ""), usage.get("output_tokens", "")])
+    usage = usage or {}
+    with _log_lock:
+        is_new = not LOG_PATH.exists()
+        with LOG_PATH.open("a", newline="", encoding="utf-8-sig" if is_new else "utf-8") as f:
+            writer = csv.writer(f)
+            if is_new:
+                writer.writerow(_LOG_FIELDS)
+            writer.writerow([datetime.now().isoformat(timespec="seconds"), step, model, f"{seconds:.2f}",
+                             usage.get("input_tokens", ""), usage.get("output_tokens", "")])
 
 
 def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:

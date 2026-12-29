@@ -1,6 +1,6 @@
 import pymupdf
 
-from defense.page_image import find_words, render
+from defense.page_image import find_words, lost_exponents, render
 
 
 def make_pdf(path):
@@ -32,3 +32,11 @@ def test_page_keeps_full_height_and_reports_where_the_quote_is(tmp_path):
     assert abs(image.width - whole.width) <= 1 and image.height > whole.height
     assert image.height == pymupdf.Pixmap(plain).height
     assert 0.2 < top < 0.3      # 210pt 근처의 두 줄, 쪽 높이 842pt
+
+
+def test_exponent_read_as_part_of_the_number(tmp_path):
+    page = pymupdf.open().new_page()
+    page.insert_text((72, 100), "map the bigrams to 2", fontsize=11)
+    page.insert_text((72 + pymupdf.get_text_length("map the bigrams to 2", fontsize=11), 95), "24", fontsize=7)
+    page.insert_text((72, 140), "F1 is 78.8 on 2016 data", fontsize=11)
+    assert lost_exponents(page) == {"224"}

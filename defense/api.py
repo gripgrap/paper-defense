@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .config import settings
 from .evidence import location
 from .graph import BLANK_CLOSING, build_graph, restart_question, run_config
+from .guide import add_guides
 from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
 from .llm import LLMFormatError
@@ -266,10 +267,20 @@ def _finished_history(config: dict) -> list[dict]:
     return state["history"]
 
 
+def _history_with_guides(config: dict) -> list[dict]:
+    """보고서를 처음 열 때 답변 틀과 답변에 쓸 논문 문장을 만들어 심문 기록에 저장합니다. 다음부터는 다시 부르지 않습니다."""
+    history = _finished_history(config)
+    with model_errors():
+        guided = add_guides(history)
+    if guided is not history:
+        graph.update_state(config, {"history": guided}, as_node="write_advice")
+    return guided
+
+
 @app.get("/sessions/{session_id}/report")
 def get_report(session_id: str) -> dict:
     with session(session_id) as config:
-        history = _finished_history(config)
+        history = _history_with_guides(config)
     items = report_items(history)
     return {"paper": next(p.title for p in _papers[session_id] if p.role == "main"),
             "total": len(items), "needs_work": sum(map(needs_work, items)),
@@ -281,7 +292,7 @@ def get_report(session_id: str) -> dict:
 @app.get("/sessions/{session_id}/report.pdf")
 def get_report_pdf(session_id: str) -> Response:
     with session(session_id) as config:
-        history = _finished_history(config)
+        history = _history_with_guides(config)
     _require_same_papers(session_id)        # 근거 그림을 심문할 때와 같은 PDF에서 잘라야 합니다
     papers = {p.id: p for p in _papers[session_id]}
 
