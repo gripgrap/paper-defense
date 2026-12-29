@@ -178,8 +178,14 @@ def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:[.,]\d+)+|\d{2,}", text))
 
 
+BLANK_ADVICE = "논문의 내용이나 결과를 넣어 한 문장으로 답할 수 있게 준비하세요."
+
+
 def make_advice(question: str, turns: list[dict]) -> str:
-    last = turns[-1]
+    answered = [t for t in turns if not t.get("no_claim")]     # 확인할 내용이 없던 답변은 건너뜁니다
+    if not answered:
+        return BLANK_ADVICE
+    last = answered[-1]
     if last["verdict"] == SUPPORTED:
         return last["answer"]       # 근거와 맞는다고 확인된 답변을 그대로 보여 줍니다
     evidence = [f["evidence"] for f in last["findings"] if f["relation"] == "어긋남"]

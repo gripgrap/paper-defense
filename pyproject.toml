@@ -24,4 +24,5 @@ dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["tests"]       # personal/에 둔 사본 테스트를 함께 모으지 않습니다
 markers = ["integration: requires local paper PDFs and Docling parsing results"]

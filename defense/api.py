@@ -7,9 +7,10 @@ import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 import requests
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from openai import OpenAIError
@@ -17,12 +18,14 @@ from pydantic import BaseModel, Field
 
 from .config import settings
 from .evidence import location
-from .graph import build_graph, restart_question, run_config
+from .graph import BLANK_CLOSING, build_graph, restart_question, run_config
 from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
 from .llm import LLMFormatError
+from .page_image import render, render_around
 from .papers import Paper, current_papers
 from .report import FIRST_TRY, make_report, needs_work, report_items
+from .report_pdf import make_pdf
 
 app = FastAPI(title="논문 디펜스 심문관")
 graph = build_graph()
@@ -81,7 +84,7 @@ def _require_same_papers(session_id: str) -> None:
 
 
 def turn_view(turn: dict) -> dict:
-    head = HEADS[turn["verdict"]]
+    head = "답변에서 확인할 내용을 찾지 못했습니다" if turn.get("no_claim") else HEADS[turn["verdict"]]
     against = [f["evidence"]["role"] for f in turn["findings"] if f["relation"] == "어긋남"]
     if turn["verdict"] == CONTRADICTION and "main" not in against:
         head = "앞선 답변과 어긋납니다"
@@ -91,13 +94,17 @@ def turn_view(turn: dict) -> dict:
     order = {"어긋남": 0, "없음": 1, "일치": 2}
     findings = [{"claim": f["claim"], "relation": f["relation"], "reason": f["reason"],
                  "location": location(f["evidence"]) if f["evidence"] else "",
-                 "quote": f["evidence"]["quote"] if f["evidence"] else ""}
+                 "quote": f["evidence"]["quote"] if f["evidence"] else "",
+                 "paper_id": f["evidence"].get("paper_id", "") if f["evidence"] else "",
+                 "page": f["evidence"]["page"] if f["evidence"] else None}
                 for f in sorted(turn["findings"], key=lambda f: order[f["relation"]])]
     return {"prompt": turn["prompt"], "answer": turn["answer"], "verdict": turn["verdict"], "head": head,
-            "note": turn["note"], "trace": turn["trace"], "findings": findings}
+            "note": turn["note"], "trace": turn["trace"], "findings": findings, "no_claim": bool(turn.get("no_claim"))}
 
 
 def closing(turn: dict) -> str:
+    if turn.get("no_claim"):
+        return BLANK_CLOSING
     if turn["verdict"] == SUPPORTED and turn["partial"]:
         return f"중요한 {MAX_CLAIMS}가지는 논문과 맞습니다. 나머지 내용은 확인하지 않았습니다."
     return CLOSINGS[turn["verdict"]]
@@ -138,6 +145,27 @@ def post_papers(main: UploadFile | None = File(None), references: list[UploadFil
     except UploadError as e:
         raise HTTPException(400, str(e)) from e
     return library.status()
+
+
+def _pdf(paper: Paper) -> tuple[str, float]:
+    """경로는 사용자가 보낸 값이 아니라 저장된 논문 목록에서 만듭니다."""
+    path = settings.papers_dir / paper.filename
+    if not path.is_file():
+        raise HTTPException(404, "논문 파일을 찾을 수 없습니다.")
+    return str(path), path.stat().st_mtime
+
+
+@app.get("/papers/cover")
+def get_cover() -> Response:
+    """시작 화면에 보여 줄 주 논문의 첫 쪽입니다."""
+    if library.indexing:
+        raise HTTPException(409, "논문을 읽는 중입니다.")
+    main = next((p for p in current_papers() if p.role == "main"), None)
+    if main is None:
+        raise HTTPException(404, "올라 있는 논문이 없습니다.")
+    path, mtime = _pdf(main)
+    image, *_ = render(path, 0, "", "bad", True, mtime)
+    return Response(image, media_type="image/png")
 
 
 def _require_key() -> None:
@@ -212,6 +240,25 @@ def post_restart(session_id: str, request: RestartRequest) -> dict:
         return current_view(graph.get_state(config).values)
 
 
+@app.get("/sessions/{session_id}/page-image")
+def get_page_image(session_id: str, paper_id: str, page: int = Query(ge=1), quote: str = Query("", max_length=4000),
+                   tone: Literal["bad", "good"] = "bad") -> Response:
+    # 그림 여러 장을 함께 부르므로 답변용 잠금은 쓰지 않습니다
+    if session_id not in _papers:
+        raise HTTPException(404, "심문을 찾을 수 없습니다. 서버를 다시 켜면 기록이 지워지므로 새로 시작해 주세요.")
+    paper = next((p for p in _papers[session_id] if p.id == paper_id), None)
+    if paper is None:
+        raise HTTPException(404, "이 심문에 올라 있지 않은 논문입니다.")
+    _require_same_papers(session_id)        # 색인이 PDF를 다시 쓰는 중에는 열지 않습니다
+    path, mtime = _pdf(paper)
+    try:
+        image, found, top = render(path, page + paper.page_offset - 1, quote, tone, False, mtime)
+    except IndexError as e:
+        raise HTTPException(404, "논문에 없는 쪽입니다.") from e
+    return Response(image, media_type="image/png",
+                    headers={"X-Quote-Found": "true" if found else "false", "X-Quote-Top": f"{top:.4f}"})
+
+
 def _finished_history(config: dict) -> list[dict]:
     state = graph.get_state(config).values
     if state["current"] < len(state["weak_points"]):
@@ -229,6 +276,30 @@ def get_report(session_id: str) -> dict:
             "to_fix": [i for i in items if i["tag"] != FIRST_TRY],
             "correct": [i for i in items if i["tag"] == FIRST_TRY],
             "markdown": make_report(history)}
+
+
+@app.get("/sessions/{session_id}/report.pdf")
+def get_report_pdf(session_id: str) -> Response:
+    with session(session_id) as config:
+        history = _finished_history(config)
+    _require_same_papers(session_id)        # 근거 그림을 심문할 때와 같은 PDF에서 잘라야 합니다
+    papers = {p.id: p for p in _papers[session_id]}
+
+    def figure(evidence: dict, tone: str) -> bytes | None:
+        # 그림을 못 만들면 보고서는 인용문 글자로 대신합니다
+        paper = papers.get(evidence["paper_id"])
+        if paper is None or not evidence["page"]:
+            return None
+        try:
+            path, mtime = _pdf(paper)
+            return render_around(path, evidence["page"] + paper.page_offset - 1, evidence["quote"], tone, mtime)
+        except (HTTPException, IndexError):
+            return None
+
+    pdf = make_pdf(next(p.title for p in _papers[session_id] if p.role == "main"), history, figure)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": "attachment; filename=\"report.pdf\"; "
+                                                    "filename*=UTF-8''%EC%A7%84%EB%8B%A8%EB%B3%B4%EA%B3%A0%EC%84%9C.pdf"})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
