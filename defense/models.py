@@ -8,13 +8,14 @@ from .config import settings
 
 
 @lru_cache
-def get_llm(model: str | None = None) -> ChatOpenAI:
+def get_llm(model: str | None = None, effort: str | None = None) -> ChatOpenAI:
     # EXAONE은 생각하는 과정에도 토큰을 쓰므로 1024보다 넉넉하게 둡니다.
     model = model or settings.llm_model
     base_url, api_key = settings.base_url, settings.api_key
     if settings.llm_base_url and model == settings.llm_model:
         base_url, api_key = settings.llm_base_url, settings.llm_api_key or "none"
-    return ChatOpenAI(base_url=base_url, api_key=api_key, model=model, temperature=0, max_tokens=2048, timeout=120)
+    return ChatOpenAI(base_url=base_url, api_key=api_key, model=model, temperature=0, max_tokens=2048, timeout=120,
+                      reasoning_effort=effort)     # None이면 보내지 않아서 모델 기본값을 씁니다
 
 
 @lru_cache

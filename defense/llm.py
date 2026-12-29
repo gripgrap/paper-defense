@@ -9,10 +9,13 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, ValidationError
 
-from .config import PROJECT_DIR
+from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
+# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다
+FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기", "근거 확인"})
+fast_mode = False      # eval_answers의 --fast가 켭니다
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 
 
@@ -52,11 +55,13 @@ def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
 
 def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[BaseModel], **values) -> BaseModel:
     """형식이 틀리면 한 번 더 부릅니다."""
+    effort = "low" if fast_mode and step in FAST_STEPS and model == settings.llm_model else None
+
     def record(message):
-        log_call(step, model, time.perf_counter() - start, message.usage_metadata)
+        log_call(step, f"{model} (low)" if effort else model, time.perf_counter() - start, message.usage_metadata)
         return message.text
 
-    chain = prompt | get_llm(model) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
+    chain = prompt | get_llm(model, effort) | RunnableLambda(record) | RunnableLambda(lambda text: parse_json(text, schema))
     for attempt in range(2):
         start = time.perf_counter()
         try:
