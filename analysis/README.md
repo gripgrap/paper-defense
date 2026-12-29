@@ -40,3 +40,11 @@ uv run --locked python -m analysis.report --run "120B 기본" logs/basic.csv --r
 ## 검증
 
 `uv run --locked pytest -q tests/test_analysis.py`로 오류 포함 분모, 근거 미달, 실행 순서, HTML 이스케이프, 서로 다른 정답 기준과 잘못된 입력을 검사한다.
+
+## 12/29 오후 20B 추가 비교
+
+```powershell
+uv run python -m analysis.archive 평가기록.zip --afternoon eval_20b.zip --out logs/analysis/models
+```
+
+두 원본 ZIP을 로컬에서만 읽는다. models.csv는 14:26 직접 서빙 1회와 10:09·10:38·10:43 Endpoint Low 3회 비교다. 오류는 오답으로 포함하고 정상 평균에서만 제외한다. comparison.csv와 steps.csv는 기존 120B 교대 4회만 사용한다. items.csv의 진단은 호출 순서와 해당 기록에 대한 수동 원문 검토를 결합했다. 판정 미진입만으로 검색 실패를 확정할 수 없다. --afternoon을 생략하면 기존 8회만 표시한다.
