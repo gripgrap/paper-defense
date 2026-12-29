@@ -22,9 +22,10 @@ from .graph import BLANK_CLOSING, build_graph, restart_question, run_config
 from .judge import CONTRADICTION, MAX_CLAIMS, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 from .library import MAX_FILE_BYTES, MAX_REFERENCES, MIN_REFERENCES, Library, UploadError
 from .llm import LLMFormatError
-from .page_image import render
+from .page_image import render, render_around
 from .papers import Paper, current_papers
 from .report import FIRST_TRY, make_report, needs_work, report_items
+from .report_pdf import make_pdf
 
 app = FastAPI(title="논문 디펜스 심문관")
 graph = build_graph()
@@ -275,6 +276,30 @@ def get_report(session_id: str) -> dict:
             "to_fix": [i for i in items if i["tag"] != FIRST_TRY],
             "correct": [i for i in items if i["tag"] == FIRST_TRY],
             "markdown": make_report(history)}
+
+
+@app.get("/sessions/{session_id}/report.pdf")
+def get_report_pdf(session_id: str) -> Response:
+    with session(session_id) as config:
+        history = _finished_history(config)
+    _require_same_papers(session_id)        # 근거 그림을 심문할 때와 같은 PDF에서 잘라야 합니다
+    papers = {p.id: p for p in _papers[session_id]}
+
+    def figure(evidence: dict, tone: str) -> bytes | None:
+        # 그림을 못 만들면 보고서는 인용문 글자로 대신합니다
+        paper = papers.get(evidence["paper_id"])
+        if paper is None or not evidence["page"]:
+            return None
+        try:
+            path, mtime = _pdf(paper)
+            return render_around(path, evidence["page"] + paper.page_offset - 1, evidence["quote"], tone, mtime)
+        except (HTTPException, IndexError):
+            return None
+
+    pdf = make_pdf(next(p.title for p in _papers[session_id] if p.role == "main"), history, figure)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": "attachment; filename=\"report.pdf\"; "
+                                                    "filename*=UTF-8''%EC%A7%84%EB%8B%A8%EB%B3%B4%EA%B3%A0%EC%84%9C.pdf"})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))

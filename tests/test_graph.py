@@ -156,6 +156,9 @@ def test_two_blank_answers_move_on_as_not_answered(monkeypatch):
     s = f.answer()
     assert _tags(s["history"]) == {1: "답변하지 못함", 2: "처음부터 일치"}
     assert s["history"][0]["advice"] == judge.BLANK_ADVICE
+    record = make_report(s["history"]).split("# 심문 기록")[1]
+    assert record.count("판정: 답변하지 못함") == 2 and "판정: 근거 없음" not in record
+    assert s["history"][0]["turns"][0]["verdict"] == "근거 없음"     # 내부 판정 값은 그대로입니다
 
 
 def test_blank_then_correct_answer_is_supported(monkeypatch):

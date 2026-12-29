@@ -6,6 +6,7 @@ import pymupdf
 
 COLORS = {"bad": (0.973, 0.80, 0.74), "good": (0.78, 0.87, 0.97)}     # 어긋남은 붉은색, 일치는 파란색
 WIDTH = 1116        # 화면에 보이는 폭의 두 배
+PRINT_WIDTH = 1000  # A4 본문 폭(약 480pt)에 넣었을 때 약 150dpi
 
 
 def _letters(text: str) -> str:
@@ -35,6 +36,23 @@ def find_words(page: pymupdf.Page, quote: str) -> list[pymupdf.Rect]:
     return lines
 
 
+def _highlight(page: pymupdf.Page, quote: str, tone: str) -> list[pymupdf.Rect]:
+    boxes = find_words(page, quote)
+    for box in boxes:
+        page.draw_rect(box + (-2, 0, 2, 0), color=None, fill=COLORS[tone], overlay=False)
+    return boxes
+
+
+def _lines(page: pymupdf.Page) -> list[pymupdf.Rect]:
+    return [pymupdf.Rect(line["bbox"]) for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])]
+
+
+def _text_sides(page: pymupdf.Page) -> tuple[float, float] | None:
+    """글이 있는 곳의 왼쪽과 오른쪽 끝. 좌우 여백을 잘라 글자를 크게 보이게 할 때 씁니다."""
+    lines = _lines(page)
+    return (min(b.x0 for b in lines) - 14, max(b.x1 for b in lines) + 14) if lines else None
+
+
 @lru_cache(maxsize=64)
 def render(path: str, page_index: int, quote: str, tone: str, full: bool, mtime: float = 0) -> tuple[bytes, bool, float]:
     """(PNG, 근거 줄을 찾았는지, 색칠한 줄 가운데의 높이 비율 0~1). 못 찾으면 색 없이 그리고 비율은 0입니다.
@@ -44,16 +62,35 @@ def render(path: str, page_index: int, quote: str, tone: str, full: bool, mtime:
     """
     with pymupdf.open(path) as pdf:
         page = pdf[page_index]
-        boxes = find_words(page, quote)
-        for box in boxes:
-            page.draw_rect(box + (-2, 0, 2, 0), color=None, fill=COLORS[tone], overlay=False)
+        boxes = _highlight(page, quote, tone)
         clip = page.rect
-        lines = [line["bbox"] for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])]
-        if lines and not full:      # 글이 없는 쪽은 그대로 그립니다
-            clip = pymupdf.Rect(min(b[0] for b in lines) - 14, clip.y0, max(b[2] for b in lines) + 14, clip.y1) & page.rect
+        sides = None if full else _text_sides(page)
+        if sides:       # 글이 없는 쪽은 그대로 그립니다
+            clip = pymupdf.Rect(sides[0], clip.y0, sides[1], clip.y1) & page.rect
         top = 0.0
         if boxes:
             middle = (min(b.y0 for b in boxes) + max(b.y1 for b in boxes)) / 2
             top = (middle - clip.y0) / clip.height
         zoom = WIDTH / clip.width
         return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip).tobytes("png"), bool(boxes), top
+
+
+@lru_cache(maxsize=64)
+def render_around(path: str, page_index: int, quote: str, tone: str, mtime: float = 0) -> bytes | None:
+    """보고서용 그림. 쪽 전체는 너무 길어서 색칠한 줄 위아래만 잘라 냅니다. 줄을 못 찾으면 None입니다."""
+    with pymupdf.open(path) as pdf:
+        page = pdf[page_index]
+        boxes = _highlight(page, quote, tone)
+        if not boxes:
+            return None
+        left, right = _text_sides(page)
+        top, bottom = min(b.y0 for b in boxes), max(b.y1 for b in boxes)
+        top, bottom = top - 75, bottom + 55
+        for line in _lines(page):       # 경계에 걸친 줄은 반만 보이지 않게 통째로 넣습니다
+            if line.y0 < top < line.y1:
+                top = line.y0 - 2
+            if line.y0 < bottom < line.y1:
+                bottom = line.y1 + 2
+        clip = pymupdf.Rect(left, top, right, bottom) & page.rect
+        zoom = PRINT_WIDTH / clip.width
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip).tobytes("png")

@@ -10,7 +10,8 @@ _ORDER = ["모순이 남음", REFERENCE_DIFFERS, NO_EVIDENCE, NO_ANSWER, FIXED, 
 
 
 def describe_turn(turn: dict) -> list[str]:
-    lines = [f"판정: {turn['verdict']}"]
+    # 확인할 내용이 없던 답변은 내부 판정이 '근거 없음'이지만, 찾지 않았으므로 기록에는 답하지 못했다고 씁니다
+    lines = [f"판정: {NO_ANSWER if turn.get('no_claim') else turn['verdict']}"]
     for f in turn["findings"]:
         lines.append(f"- 주장: {f['claim']} ({f['relation']})")
         if f["evidence"]:

@@ -125,12 +125,34 @@ function folder(title, items, open, make) {
   return details;
 }
 
-function save(markdown) {
-  const link = el('a');
-  link.href = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }));
-  link.download = '진단보고서.md';
-  link.click();
-  URL.revokeObjectURL(link.href);
+// PDF는 서버에서 만들어 바로 내려받습니다. 실패하면 위쪽 오류 표시로 알립니다
+async function savePdf(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'PDF를 만드는 중';
+  showError('');
+  try {
+    let response;
+    try {
+      response = await fetch(`/sessions/${session.id}/report.pdf`);
+    } catch {
+      throw new Error('서버에 연결하지 못했습니다. 터미널에서 서버가 켜져 있는지 확인해 주세요.');
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(typeof body.detail === 'string' ? body.detail : '보고서 PDF를 만들지 못했습니다.');
+    }
+    const link = el('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = '진단보고서.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);    // 내려받기가 시작된 뒤에 지웁니다
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
 }
 
 async function load() {
@@ -155,7 +177,7 @@ async function load() {
     $('#folders').replaceChildren(...folders);
     $('#retry').hidden = !report.needs_work;
     $('#retry').onclick = (event) => startSession(event.target, showError, { retry_from: session.id });
-    $('#save').onclick = () => save(report.markdown);
+    $('#save').onclick = (event) => savePdf(event.target);
     $('#result').hidden = false;
   } catch (error) {
     $('#empty-error').replaceChildren(icon('bad'), el('div', '', error.message));
