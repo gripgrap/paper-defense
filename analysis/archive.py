@@ -1,17 +1,16 @@
 """12월 28~29일 공유 기록의 상세 CSV와 단계별 호출을 연결한다."""
 import argparse
 import csv
+import hashlib
 import io
 import json
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from statistics import mean, median
-from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from .results import Run, read_run, summarize, validate_runs
+from .results import Run, parse_rows, summarize, validate_runs
 
 
 @dataclass
@@ -62,7 +61,7 @@ def classify(groups: dict[int, list[dict]]) -> tuple[str, str]:
 
 def load_trials(path: Path) -> list[Trial]:
     trials = []
-    with ZipFile(path) as archive, TemporaryDirectory() as tmp:
+    with ZipFile(path) as archive:
         def records(name: str) -> list[dict]:
             return list(csv.DictReader(io.StringIO(archive.read(name).decode("utf-8-sig"))))
 
@@ -74,9 +73,8 @@ def load_trials(path: Path) -> list[Trial]:
             start = datetime.strptime("2026" + name[5:16], "%Y%m%d_%H%M%S")
             if datetime(2026, 12, 28, 17, 12) <= start < datetime(2026, 12, 28, 17, 26):
                 continue
-            detail = Path(tmp) / "detail.csv"
-            detail.write_bytes(archive.read(name))
-            items = read_run(detail)
+            detail = records(name)
+            items = parse_rows(detail, name)
             if set(items) != set(range(1, 16)):
                 raise ValueError(f"{name} 문항 확인 필요")
             groups = link_calls(start, items, calls)
@@ -86,7 +84,7 @@ def load_trials(path: Path) -> list[Trial]:
             if (len(matches) != 1 or not matches[0]["모델"].lower().endswith("-" + model.lower())
                     or matches[0]["판정과 근거 쪽이 모두 맞음"].replace(" of ", "/") != score):
                 raise ValueError(f"{name} 요약과 상세 기록 불일치")
-            pages = {int(r["id"]): json.loads(r["found_pages"]) for r in records(name)}
+            pages = {int(r["id"]): json.loads(r["found_pages"]) for r in detail}
             trials.append(Trial(start.strftime("%m/%d %H:%M"), model, mode, items, groups, pages))
     return trials
 

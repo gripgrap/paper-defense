@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean, median
@@ -32,41 +33,49 @@ VERDICTS = {"모순", "일치", "근거 없음", "참고문헌과 다름"}
 
 
 def read_run(path: Path) -> Run:
-    run = {}
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        for line, row in enumerate(csv.DictReader(stream), 2):
-            try:
-                number = int(row["id"])
-                if number <= 0 or number in run:
-                    raise ValueError("잘못되거나 중복된 문항 번호")
-                pages = json.loads(row["answer_pages"])
-                if not isinstance(pages, list) or any(type(p) is not int or p < 1 for p in pages):
-                    raise ValueError("정답 페이지 형식 오류")
-                item = Item(row["expected"], tuple(sorted(pages)), row["verdict"],
-                            {"True": True, "False": False}[row["correct_with_page"]],
-                            float(row["seconds"]), int(row["calls"]), int(row["quotes"]),
-                            int(row["quotes_on_page"]))
-                if item.expected not in VERDICTS or item.verdict not in VERDICTS | {"오류"}:
-                    raise ValueError("알 수 없는 판정")
-                if None in row or row["error"] is None:
-                    raise ValueError("CSV 열 개수 오류")
-                if not math.isfinite(item.seconds) or item.seconds < 0 or item.calls < 0:
-                    raise ValueError("시간 또는 호출 수 오류")
-                if not 0 <= item.verified <= item.quotes:
-                    raise ValueError("인용 수 오류")
-                if bool(row["error"]) != (item.verdict == "오류"):
-                    raise ValueError("오류 표시 불일치")
-                correct = item.expected == item.verdict
-                page_matches = {"True": True, "False": False}[row["page_matches"]]
-                if page_matches and not item.verified:
-                    raise ValueError("인용 확인 없이 근거가 적중한 것으로 표시됨")
-                if item.passed != (correct and (not pages or page_matches)):
-                    raise ValueError("종합 정답 표시 불일치")
-                run[number] = item
-            except (ValueError, KeyError, TypeError) as exc:
-                raise ValueError(f"{path.name} {line}행 확인 필요 ({exc})") from exc
+        return parse_rows(csv.DictReader(stream), path.name)
+
+
+def parse_rows(rows: Iterable[dict], name: str) -> Run:
+    run = {}
+    for line, row in enumerate(rows, 2):
+        try:
+            number = int(row["id"])
+            if number <= 0 or number in run:
+                raise ValueError("잘못되거나 중복된 문항 번호")
+            pages = json.loads(row["answer_pages"])
+            if not isinstance(pages, list) or any(type(p) is not int or p < 1 for p in pages):
+                raise ValueError("정답 페이지 형식 오류")
+            item = Item(row["expected"], tuple(sorted(pages)), row["verdict"],
+                        {"True": True, "False": False}[row["correct_with_page"]],
+                        float(row["seconds"]), int(row["calls"]), int(row["quotes"]),
+                        int(row["quotes_on_page"]))
+            if item.expected not in VERDICTS or item.verdict not in VERDICTS | {"오류"}:
+                raise ValueError("알 수 없는 판정")
+            if None in row or row["error"] is None:
+                raise ValueError("CSV 열 개수 오류")
+            if not math.isfinite(item.seconds) or item.seconds < 0 or item.calls < 0:
+                raise ValueError("시간 또는 호출 수 오류")
+            if not 0 <= item.verified <= item.quotes:
+                raise ValueError("인용 수 오류")
+            if bool(row["error"]) != (item.verdict == "오류"):
+                raise ValueError("오류 표시 불일치")
+            correct = item.expected == item.verdict
+            if row["correct"] != str(correct):
+                raise ValueError("판정 정답 표시 불일치")
+            if bool(pages) == (item.expected == "근거 없음"):
+                raise ValueError("기대 판정과 정답 쪽수 불일치")
+            page_matches = {"True": True, "False": False}[row["page_matches"]]
+            if page_matches and not item.verified:
+                raise ValueError("인용 확인 없이 근거가 적중한 것으로 표시됨")
+            if item.passed != (correct and (not pages or page_matches)):
+                raise ValueError("종합 정답 표시 불일치")
+            run[number] = item
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"{name} {line}행 확인 필요 ({exc})") from exc
     if not run:
-        raise ValueError(f"{path.name}에 문항이 없습니다")
+        raise ValueError(f"{name}에 문항이 없습니다")
     return run
 
 
