@@ -65,9 +65,8 @@
   "paper_id": "chen2018",
   "location": "내 논문 107쪽 6.2.2절",
   "quote": "we just have 100 passages in the test set without any passages in the training or the development sets",
-  "why": "시험에만 쓰고 학습에는 넣지 않음",
+  "why": "107쪽은 두 영역을 시험에만 쓰고 학습·개발에서 제외했다고 명시한다. 103쪽은 평가 용도만 설명한다.",
   "pages": [
-   103,
    107
   ]
  },
@@ -123,11 +122,10 @@
   "paper_id": "chen2018",
   "location": "내 논문 8쪽 1.2절",
   "quote": "comprising 127k questions with answers, obtained from 8k conversations about text passages",
-  "why": "단위를 바꿔 말해도 일치로 봐야 함",
+  "why": "8·100·125쪽은 대화 수와 질문·답변 쌍 수를 모두 명시한다. 107쪽 표의 8,399는 지문 수다.",
   "pages": [
    8,
    100,
-   107,
    125
   ]
  },
@@ -140,9 +138,8 @@
   "paper_id": "chen2018",
   "location": "내 논문 50쪽 3.3.4절",
   "quote": "neural networks are certainly more powerful at recognizing lexical matches and paraphrases compared to conventional feature-based models; while it is still unclear whether they also win out on the examples which require more complex textual reasoning",
-  "why": "주장 두 개가 모두 같은 문장에 있음",
+  "why": "50쪽은 어휘 인식 우위와 복잡한 추론에서의 상대적 우위가 불확실하다는 점을 모두 명시한다. 8쪽은 추론의 한계만 요약한다.",
   "pages": [
-   8,
    50
   ]
  },
