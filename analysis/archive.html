@@ -23,7 +23,16 @@ button:hover,button:focus{outline:2px solid #0e3744}.ok{background:#d9f0e8}.slow
 @media print{body{padding:0;font-size:11px}section{padding:4px}table,button{font-size:10px}#detail{position:static}*{print-color-adjust:exact}section,article{break-inside:avoid}}
 </style>
 <header><strong>논문 디펜스 심문관　/　2026.12.28 – 29</strong>
-<h1>근거 확인을 짧게 하면 얼마나 빨라질까?</h1>
+<div id="models" hidden>
+<h1>모순을 얼마나 잘 찾아냈나?</h1>
+<p>12/29　<b style="color:#38597b">위 20B 직접 서빙 · 14:26</b>　/　<b style="color:#09816c">아래 120B Endpoint · 10:09, 10:38, 10:43</b></p>
+<section id="modelbars"></section>
+<aside>20B는 모순 5건 모두 검색과 근거 확인을 세 번씩 거친 뒤 판정에 도달하지 못했습니다. 검색 후보가 없었는지, 후보를 기각했는지는 기록만으로 구별할 수 없습니다.</aside>
+<p>같은 15문항을 20B는 한 번, 120B는 근거 확인 Low로 세 번 실행했습니다. 종합 정답은 판정과 근거 조건을 함께 충족한 경우입니다. 오류는 오답에 포함합니다. 환경과 추론 설정이 달라 모델 크기만의 효과를 분리할 수 없습니다.</p>
+<section><table id="times"></table></section>
+<p>정상 평균은 오류 시간을 제외합니다. 전체 평균에는 20B 6번 오류에 소요된 13.6초도 포함합니다.</p>
+</div>
+<h2>근거 확인을 짧게 하면 얼마나 빨라질까?</h2>
 <p>GPT-OSS-120B · 12월 29일 10:38–10:45 교대 실행 4회 · 같은 15문항을 조건별로 두 번 평가했습니다.
 두 조건 모두 주장 추출과 검색어 변경은 Low, 최종 판정은 기본입니다. 아래 화살표는 근거 확인 기본 → Low 순서입니다.</p></header>
 <div id="cards" class="cards"></div>
@@ -45,9 +54,12 @@ button:hover,button:focus{outline:2px solid #0e3744}.ok{background:#d9f0e8}.slow
 <h2>04　다음 실험에서 확인할 것</h2>
 <p><b>1번</b>　120B 7회 모두 검색·근거 확인을 각각 세 번 거친 뒤 판정 호출 없이 종료했습니다. 검색된 표 3.5와 근거 확인 입력을 먼저 비교하세요. 로그만으로 검색 실패와 근거 기각을 구분할 수 없습니다.</p>
 <p><b>10번</b>　12/29 120B 5회 모두 일치로 판정했습니다. 17쪽만 나온 세 번은 근거 미달이고, 50쪽을 포함한 두 번은 정답입니다. 복잡한 추론의 비교 우위까지 인용했는지 확인하세요.</p>
+<h2>05　실패 지점별로 보기</h2>
+<p>당시 채점 기준입니다. 위 표에서 문항을 클릭하면 세부 호출 시간을 확인할 수 있습니다.</p>
+<section><table id="failures"></table></section>
 <footer id="source"></footer>
 <script>
-const {metrics, stages, runs, items} = /*DATA*/;
+const {models, metrics, stages, runs, items} = /*DATA*/;
 const el = id => document.getElementById(id);
 const [base, low] = metrics;
 for (const [key,unit] of [['평균 초','초'],['중앙값 초','초'],['10초 이내','/30'],['판정과 근거 정답','/30']]){
@@ -68,23 +80,42 @@ function tr(table,values,tag='td'){
   for (const v of values){const cell=document.createElement(tag);cell.textContent=v;row.append(cell)}
   return row;
 }
+if(models.length){
+  el('models').hidden=false;
+  for(const key of ['종합 정답','판정 정답','모순 탐지','10초 내 정상']){
+    const lines=models.map((m,i)=>{
+      const total=m[key==='모순 탐지'?'모순 문항':'문항 수'];
+      const pct=100*m[key]/total;
+      return '<div class="bar"><i class="'+(i?'low':'base')+'" style="width:'+pct*.75+'%"></i>'+m[key]+'/'+total+' · '+pct.toFixed(1)+'%</div>';
+    });
+    el('modelbars').innerHTML+='<div class="line" style="grid-template-columns:108px minmax(360px,1fr)"><b>'+key+'</b><div>'+lines.join('')+'</div></div>';
+  }
+  const cols=['모델','실행 수','문항 수','오류','정상 평균 초','전체 평균 초'];
+  tr('times',cols,'th');
+  for(const m of models)tr('times',cols.map(k=>m[k]));
+}
 const keys=['실행','모델','근거 확인','판정과 근거 정답','모순 탐지','평균 시간','10초 내 정상 완료','오류'];
 tr('history',keys,'th');
-runs.forEach((r,i)=>{const row=tr('history',keys.map(k=>r[k])); if(i>=4)row.className='paired'});
+runs.forEach((r,i)=>{const row=tr('history',keys.map(k=>r[k])); if(i>=4 && i<8)row.className='paired'});
 tr('matrix',['문항',...runs.map(r=>r['실행'].slice(-5))],'th');
 for(let n=1;n<=15;n++){
-  const row=tr('matrix',[n+'번']);
+  const topic=['특징 제거','임베딩 검색','YodaQA','방해 문장','CoQA 영역','SQuAD','특징 조합','검색 문서','CoQA 규모','신경망 장단점','학습 전력','답변 속도','사용자 평가','의료 문서','통계 검정'];
+  const row=tr('matrix',[n+' · '+topic[n-1]]);
   for(const x of items.filter(i=>i['문항']===n)){
     const b=document.createElement('button');
     b.textContent=x['초'].toFixed(1);
     b.className=x['결과']==='오류'?'err':x['결과']!=='정답'?'bad':x['초']>10?'slow':'ok';
-    const info=x['실행']+' · '+n+'번 · '+x['결과']+' · 기대 '+x['기대']+' / 판정 '+x['판정']+' · 인용 쪽 '+x['쪽'];
+    const info=x['실행']+' · '+n+'번 · '+x['결과']+' · 기대 '+x['기대']+' / 판정 '+x['판정']+' · 인용 쪽 '+x['쪽']+' · '+x['진단'];
     b.title=info;
     b.onclick=()=>el('detail').textContent=info+'　|　'+x['단계'];
     row.insertCell().append(b);
-    if(n===1 && x['실행']==='12/29 10:38')b.click();
+    if(n===1 && x['실행']===(models.length?'12/29 14:26':'12/29 10:38'))b.click();
   }
 }
-el('source').textContent='평가기록.zip · 상세 '+runs.length+'회 · '+items.length+'개 문항 실행 · 연결된 단계 로그 '+runs.reduce((n,r)=>n+r['단계 로그 수'],0)+'건. 상세 CSV 시작 시각과 문항별 호출 수로 연결했습니다. 12/28 17:12–17:25 모델 오표기 구간과 단건 시험은 제외했습니다.';
+tr('failures',['문항','실행','기대 → 결과','진단 및 검토 사항'],'th');
+for(const x of items.filter(x=>x['결과']!=='정답').sort((a,b)=>a['문항']-b['문항'])){
+  tr('failures',[x['문항'],x['실행'],x['기대']+' → '+x['판정'],x['진단']]);
+}
+el('source').textContent='평가기록.zip '+(models.length?'+ eval_20b.zip ':'')+'· 상세 '+runs.length+'회 · '+items.length+'개 문항 실행 · 연결된 단계 로그 '+runs.reduce((n,r)=>n+r['단계 로그 수'],0)+'건. 상세 CSV 시작 시각과 문항별 호출 수로 연결했습니다. 12/28 17:12–17:25 모델 오표기 구간과 단건 시험은 제외했습니다.';
 </script>
 </html>

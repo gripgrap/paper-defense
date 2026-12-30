@@ -112,12 +112,53 @@ def aggregate(group: list[Trial]) -> dict:
 STEPS = ["주장 추출", "검색", "근거 확인", "검색어 바꾸기", "판정", "내 논문 확인", "모순 재확인"]
 
 
-def export(path: Path, out: Path) -> None:
+def model_metrics(group: list[Trial]) -> dict:
+    items = [x for t in group for x in t.items.values()]
+    normal = [x for x in items if x.verdict != "오류"]
+    contradictions = [x for x in items if x.expected == "모순"]
+    return {
+        "모델": group[0].model, "실행 수": len(group), "문항 수": len(items),
+        "종합 정답": sum(x.passed for x in items),
+        "판정 정답": sum(x.verdict == x.expected for x in items),
+        "모순 탐지": sum(x.verdict == "모순" for x in contradictions),
+        "모순 문항": len(contradictions), "오류": len(items) - len(normal),
+        "정상 평균 초": round(mean(x.seconds for x in normal), 2),
+        "전체 평균 초": round(mean(x.seconds for x in items), 2),
+        "10초 내 정상": sum(x.seconds <= 10 for x in normal),
+    }
+
+
+def diagnose(t: Trial, number: int) -> str:
+    x = t.items[number]
+    steps = [c["step"] for c in t.calls[number]]
+    if x.passed:
+        return "정답"
+    if x.status == "오류":
+        return "판정 형식 오류 · source가 [1] 문자열" if t.time == "12/29 14:26" and number == 6 else f"{steps[-1]} 단계 오류"
+    if x.status == "근거 미달":
+        return {8: "88쪽은 학습 조건 · 83쪽 추론 조건 대조",
+                9: "125쪽은 이후 정답으로 인정",
+                10: "17쪽은 일부 주장만 뒷받침 · 50쪽 대조"}.get(number, "인용 쪽 확인")
+    if "판정" not in steps:
+        return f"근거 확인 {steps.count('근거 확인')}회 후 판정 미진입 · 검색 후보와 기각 사유 확인"
+    return f"{steps[-1]} 후 오판"
+
+
+def export(path: Path, out: Path, afternoon: Path | None = None) -> None:
     # 해설에는 원문 검수와 팀의 실행 메모도 포함되므로 다른 실험에 자동으로 붙이지 않는다.
     if hashlib.sha256(path.read_bytes()).hexdigest() != "a02633927b20fdcbfbe497dc5bd9a56d8d85ddf0137b7c52a83ac528c705b66a":
         raise ValueError("다른 압축본입니다. 이 해설은 원본 평가기록.zip 전용입니다.")
     trials = load_trials(path)
     groups = compare(trials)
+    models = []
+    if afternoon:
+        if hashlib.sha256(afternoon.read_bytes()).hexdigest() != "1c904ccd21424a2dd26f0d940c2b87e1f6988bd154e888434df767169f9603a4":
+            raise ValueError("오후 20B 원본 eval_20b.zip을 확인하세요")
+        latest = load_trials(afternoon)
+        service = [t for t in trials if t.model == "120B" and t.mode == "Low"]
+        validate_runs({t.time: t.items for t in latest + service})
+        models = [model_metrics(latest), model_metrics(service)]
+        trials.extend(latest)
     out.mkdir(parents=True, exist_ok=True)
     metrics = [aggregate(group) for group in groups]
     stages = []
@@ -133,14 +174,17 @@ def export(path: Path, out: Path) -> None:
                      "단계 로그 수": sum(map(len, t.calls.values())), **summarize(t.items)})
         for number, x in t.items.items():
             matrix.append({"실행": t.time, "문항": number, "기대": x.expected, "판정": x.verdict,
-                           "결과": x.status, "초": x.seconds, "쪽": str(t.pages[number]),
+                           "결과": x.status, "진단": diagnose(t, number), "초": x.seconds, "쪽": str(t.pages[number]),
                            "단계": " → ".join(f"{r['step']} {float(r['seconds']):g}초" for r in t.calls[number])})
-    for name, rows in [("comparison", metrics), ("steps", stages), ("runs", runs), ("items", matrix)]:
+    tables = {"comparison": metrics, "steps": stages, "runs": runs, "items": matrix}
+    if models:
+        tables["models"] = models
+    for name, rows in tables.items():
         with (out / f"{name}.csv").open("w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
-    source = {"metrics": metrics, "stages": stages, "runs": runs, "items": matrix}
+    source = {"models": models, "metrics": metrics, "stages": stages, "runs": runs, "items": matrix}
     html = Path(__file__).with_name("archive.html").read_text(encoding="utf-8")
     data = json.dumps(source, ensure_ascii=False).replace("<", "\\u003c")
     (out / "report.html").write_text(html.replace("/*DATA*/", data), encoding="utf-8")
@@ -150,8 +194,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--out", type=Path, default=Path("logs/analysis/1229"))
+    parser.add_argument("--afternoon", type=Path, help="12/29 오후 eval_20b.zip")
     args = parser.parse_args()
-    export(args.archive, args.out)
+    export(args.archive, args.out, args.afternoon)
     print((args.out / "report.html").resolve())
 
 
