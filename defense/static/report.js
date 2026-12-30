@@ -16,34 +16,36 @@ const quoted = (label, text) => {
   return box;
 };
 
-// 본문 전체 쪽 가운데 근거가 나온 쪽을 표시합니다
+// 질문마다 내 논문 쪽 하나를 표시합니다. 쪽은 서버가 정합니다(판정 근거 → 답변에 쓸 논문 문장 → 질문의 근거 문장).
+// 쪽이 작은 것부터, 같은 쪽이면 추가 연습 필요를 먼저 놓습니다
+function rereadMarks(items) {
+  return items.filter((i) => i.reread_page).map((i) => ({
+    page: i.reread_page, number: i.number, fixed: i.tag === FIXED,
+    label: i.tag === FIXED ? `질문 ${i.number} (고침)` : `질문 ${i.number}`,
+  })).sort((a, b) => a.page - b.page || a.fixed - b.fixed || a.number - b.number);
+}
+
 function renderReread(items, main) {
-  const marks = new Map();
-  for (const item of items) {
-    const e = item.evidence;
-    if (!e || !main || e.paper_id !== main.id || !e.page || marks.has(e.page)) continue;
-    marks.set(e.page, { fixed: item.tag === FIXED, label: item.tag === FIXED ? '고친 답변' : item.tag });
-  }
-  if (!marks.size) return;
-  const total = Math.max(main.pages, ...marks.keys());
-  const bars = [];
-  for (let page = 1; page <= total; page += 1) {
-    const bar = el('span');
-    if (marks.has(page)) bar.style.background = marks.get(page).fixed ? 'var(--accent)' : 'var(--bad)';
-    bars.push(bar);
-  }
-  $('#pages').replaceChildren(...bars);
-  $('#pages').setAttribute('aria-label', `본문 ${total}쪽 가운데 ${[...marks.keys()].map((p) => `${p}쪽`).join(', ')}`);
-  // 가까운 두 쪽은 앞의 표시를 왼쪽으로 붙여 글자가 겹치지 않게 합니다. 오른쪽 끝에 가까우면 늘 왼쪽입니다
-  const placed = [...marks].sort(([a], [b]) => a - b).map(([page, m]) => ({ page, m, left: ((page - 0.5) / total) * 100 }));
-  placed.forEach((p, i) => { p.flip = p.left > 70 || (i + 1 < placed.length && placed[i + 1].left - p.left < 16); });
-  $('#marks').replaceChildren(...placed.map(({ page, m, left, flip }) => {
-    const node = el('div', `${m.fixed ? 'v-ok' : 'v-bad'}${flip ? ' flip' : ''}`);
-    node.style.left = `${left}%`;
-    node.append(el('strong', '', `${page}쪽`), el('span', 'label', m.label));
-    return node;
+  const marks = main ? rereadMarks(items) : [];
+  $('#reread').hidden = !marks.length;
+  if (!marks.length) return;
+  const total = Math.max(main.pages, ...marks.map((m) => m.page));
+  // 같은 쪽은 막대에 하나만 그립니다. 하나라도 추가 연습 필요면 빨간색입니다
+  const pages = new Map();
+  for (const m of marks) pages.set(m.page, (pages.get(m.page) ?? true) && m.fixed);
+  $('#pages').replaceChildren(...[...pages].map(([page, fixed]) => {
+    const tick = el('span');
+    tick.style.left = `${((page - 0.5) / total) * 100}%`;
+    tick.style.background = fixed ? 'var(--accent)' : 'var(--bad)';
+    return tick;
   }));
-  $('#reread').hidden = false;
+  $('#pages').setAttribute('aria-label', `본문 ${total}쪽 가운데 ${marks.map((m) => `${m.label} ${m.page}쪽`).join(', ')}`);
+  $('#last-page').textContent = `${total}쪽`;
+  $('#marks').replaceChildren(...marks.map((m) => {
+    const card = el('div', m.fixed ? 'v-ok' : 'v-bad');
+    card.append(el('strong', '', `${m.page}쪽`), el('span', 'label', m.label));
+    return card;
+  }));
 }
 
 function renderGroups(needs, fixed, correct) {
@@ -202,7 +204,6 @@ async function load() {
       : [...report.to_fix, ...report.correct].some((i) => i.partial) ? '확인한 내용은 모두 논문과 맞습니다'
         : `답변 ${report.total}개가 모두 논문과 맞습니다`;
     $('#summary').textContent = `답변 ${report.total}개 가운데 ${report.total - report.needs_work}개는 논문과 일치합니다.`;
-    renderReread(report.to_fix, papers.find((p) => p.role === 'main'));
     renderGroups([...needs].sort(byNumber), fixed, correct);
     $('#needs-list').replaceChildren(...needs.map((item) => needsItem(item, papers)));
     $('#needs').hidden = !needs.length;
@@ -214,6 +215,7 @@ async function load() {
     $('#retry').onclick = (event) => startSession(event.target, showError, { retry_from: session.id });
     $('#save').onclick = (event) => savePdf(event.target);
     $('#result').hidden = false;
+    renderReread(report.to_fix, papers.find((p) => p.role === 'main'));
   } catch (error) {
     $('#empty-error').replaceChildren(icon('bad'), el('div', '', error.message));
     $('#empty').hidden = false;

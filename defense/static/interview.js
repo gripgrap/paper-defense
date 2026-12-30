@@ -7,6 +7,7 @@ const SHORT = { '일치': '논문과 일치', '근거 없음': '근거 없음', 
 // 왼쪽 대화에 붙는 짧은 판정 이름. 앞선 답변과 어긋난 경우는 서버가 준 제목으로 가립니다
 function shortVerdict(turn) {
   if (turn.no_claim) return '확인할 내용 없음';
+  if (turn.vague) return '구체적이지 않음';
   if (turn.verdict === '모순') return turn.head.startsWith('앞선') ? '앞선 답변과 어긋남' : '논문과 어긋남';
   return SHORT[turn.verdict];
 }
@@ -15,7 +16,7 @@ function shortVerdict(turn) {
 // 확인할 내용이 없던 답변 뒤에는 같은 말을 다시 묻고, 추궁 횟수에도 넣지 않습니다
 function askedAs(turns, upto) {
   const previous = turns[upto - 1];
-  if (previous.no_claim) return '심문관';
+  if (previous.no_claim || previous.vague) return '심문관';
   const pressed = turns.slice(0, upto).filter((t) => t.verdict === '모순' && !t.no_claim).length;
   return previous.verdict === '모순' ? `심문관 · 추궁 ${pressed}/2` : '심문관 · 이유 확인';
 }
@@ -82,8 +83,8 @@ function renderEvidence() {
   const answer = el('div');
   answer.append(el('div', 'label', '내 답변'), el('div', 'say', `“${turn.answer}”`));
   const nodes = [mark(turn.verdict, turn.head, 'h2', 'head'), answer];
-  if (turn.no_claim) {
-    // 검색하지 않은 답변이라 근거나 쪽수 이야기는 하지 않고 다시 답하는 방법만 보여 줍니다
+  if (turn.no_claim || turn.vague) {
+    // 검색하지 않았거나 모호한 답변이라 근거나 쪽수 이야기는 하지 않고 다시 답하는 방법만 보여 줍니다
     nodes.push(el('p', '', turn.note));
   } else if (turn.verdict === '근거 없음') {
     const count = papers.filter((p) => p.role !== 'main').length;
@@ -114,7 +115,11 @@ function setComposer() {
   const first = !view.turns.length;
   $('#answer-label').textContent = first ? '내 답변' : '다시 답하기';
   $('#answer').rows = first ? 6 : 4;
-  $('#hint').textContent = first ? '답한 뒤에 논문 근거가 열립니다.' : '오른쪽 근거를 보고 고쳐 답하세요.';
+  const last = view.turns[view.turns.length - 1];
+  // 확인할 내용이 없거나 모호해서 다시 묻는 화면에는 근거가 열리지 않습니다
+  const blank = !first && (last.no_claim || last.vague);
+  $('#hint').textContent = first ? '답한 뒤에 논문 근거가 열립니다.'
+    : blank ? '논문의 내용이나 결과를 넣어 답하세요.' : '오른쪽 근거를 보고 고쳐 답하세요.';
   $('#send').textContent = first ? '답변 보내기' : '고친 답변 보내기';
 }
 

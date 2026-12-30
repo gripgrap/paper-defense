@@ -69,6 +69,53 @@ def to_evidence(doc: Document, quote: str) -> dict:
             "chunk_id": doc.metadata["chunk_id"]}
 
 
+_NUMBERED = re.compile(r"근거\s*\[\d+\](?:\s*(?:와|과|,|및)\s*\[\d+\])*(으로|은|는|이|가|을|를|과|와)?")
+_AFTER_VOWEL = {"으로": "로", "은": "는", "이": "가", "을": "를", "과": "와"}     # "[1]"을 지우면 받침 없는 "근거" 뒤에 붙습니다
+
+
+def plain_reason(reason: str) -> str:
+    """판정 이유의 "근거 [1]"은 화면에 글 번호가 없어 뜻이 없으므로 "근거"로 보여 줍니다."""
+    return _NUMBERED.sub(lambda m: "근거" + _AFTER_VOWEL.get(m.group(1) or "", m.group(1) or ""), reason)
+
+
+_UNITS = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9,
+          "천": 1e3, "만": 1e4, "백만": 1e6, "천만": 1e7, "억": 1e8}
+_VALUE = re.compile(r"(\d+(?:,\d{3})+|\d+(?:\.\d+)?)\s*(천만|백만|천|만|억|(?:k|thousand|m|million|b|billion)(?![A-Za-z]))?",
+                    re.IGNORECASE)
+
+
+def number_values(text: str) -> set[float]:
+    """글에 나온 수를 값으로 바꿉니다. 127k, 127,000, 12만 7천, 127천은 모두 127000입니다.
+    단위 없는 한 자리 수(1장, #6)는 셀 때 흔히 써서 보지 않습니다."""
+    values, last, last_end = [], None, -1
+    for m in _VALUE.finditer(text):
+        digits, unit = m.group(1), (m.group(2) or "").lower()
+        value = float(digits.replace(",", "")) * _UNITS.get(unit, 1)
+        korean = unit in ("천만", "백만", "천", "만", "억")
+        # "12만 7천"처럼 큰 단위 뒤에 작은 단위가 바로 이어지면 한 수입니다
+        if korean and last is not None and not text[last_end:m.start()].strip() and value < last[1]:
+            values[-1] += value
+            last = (values[-1], _UNITS[unit])
+        else:
+            if not unit and "." not in digits and len(digits) < 2:
+                last = None
+                continue
+            values.append(value)
+            last = (value, _UNITS[unit]) if korean else None
+        last_end = m.end()
+    return {round(v, 6) for v in values}
+
+
+def shown_reason(finding: dict) -> str:
+    """화면, 재질문, 보고서에 보여 줄 판정 이유. 근거 문장과 주장에 없는 값이 하나라도 있으면 보여 주지 않습니다.
+    모델이 127k를 "127만"으로 옮기는 일이 있어, 이유보다 원문을 믿게 합니다. 판정은 바꾸지 않습니다."""
+    reason = plain_reason(finding.get("reason") or "").strip()
+    quote = finding["evidence"]["quote"] if finding.get("evidence") else ""
+    if number_values(reason) - number_values(quote) - number_values(finding.get("claim", "")):
+        return ""
+    return reason
+
+
 def location(evidence: dict) -> str:
     if evidence["role"] == "history":
         return evidence["title"]

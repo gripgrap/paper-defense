@@ -1,5 +1,5 @@
 """진단 보고서를 만듭니다."""
-from .evidence import location
+from .evidence import location, plain_reason, shown_reason
 from .judge import CONTRADICTION, NO_EVIDENCE, REFERENCE_DIFFERS, SUPPORTED
 
 FIXED = "고쳐서 일치"
@@ -18,8 +18,8 @@ def describe_turn(turn: dict) -> list[str]:
         lines.append(f"- 주장: {f['claim']} ({f['relation']})")
         if f["evidence"]:
             lines.append(f"  - {location(f['evidence'])}: “{f['evidence']['quote']}”")
-            if f["reason"]:
-                lines.append(f"  - {f['reason']}")
+            if shown_reason(f):
+                lines.append(f"  - {shown_reason(f)}")
     if turn["note"]:
         lines.append(f"- {turn['note']}")
     return lines
@@ -41,6 +41,22 @@ def lead_evidence(turn: dict) -> dict | None:
             "quote": evidence["quote"], "location": location(evidence)}
 
 
+def reread_page(turn: dict, guide: dict | None, basis: dict | None) -> int | None:
+    """결과 화면 '다시 읽을 쪽'에 표시할 내 논문 쪽 하나. 판정 근거 → 답변에 쓸 논문 문장의 첫 번째 → 질문을 만든 근거 문장 순서입니다.
+    근거 없음으로 끝난 질문은 판정 근거가 없어서 뒤의 둘을 씁니다. 참고문헌 쪽은 쓰지 않습니다."""
+    order = {"어긋남": 0, "일치": 1}
+    found = sorted((f for f in turn["findings"] if f["evidence"] and f["evidence"]["role"] == "main"),
+                   key=lambda f: order.get(f["relation"], 2))
+    if found:
+        return found[0]["evidence"]["page"]
+    page = next((s["page"] for s in guide["sentences"] if s.get("where") == "논문" and s.get("page")), None) if guide else None
+    if page:
+        return page
+    if basis and basis.get("role") == "main":
+        return basis["page"]
+    return None
+
+
 def report_items(history: list[dict]) -> list[dict]:
     items = []
     for number, item in enumerate(history, 1):
@@ -54,6 +70,7 @@ def report_items(history: list[dict]) -> list[dict]:
         items.append({"number": number, "topic": item["topic"], "question": item["question"], "tag": tag,
                       "first_answer": first["answer"], "last_answer": last["answer"], "evidence": lead_evidence(last),
                       "locations": _locations(item["turns"]),
+                      "reread_page": reread_page(last, item.get("guide"), item.get("basis")),
                       "advice": item.get("advice", ""), "guide": item.get("guide"), "partial": last["partial"]})
     return sorted(items, key=lambda i: _ORDER.index(i["tag"]))
 
@@ -72,7 +89,7 @@ def where(item: dict) -> str:
 def correction_text(correction: dict) -> str:
     """판정 때 쓴 이유와 위치. 이유를 쓸 수 없으면 원문과 위치입니다."""
     if correction["reason"]:
-        return f"{correction['reason']} ({correction['location']})"
+        return f"{plain_reason(correction['reason'])} ({correction['location']})"
     return f"“{correction['quote']}” ({correction['location']})"
 
 

@@ -64,3 +64,23 @@ def test_every_evidence_gets_a_figure_once():
     doc = pymupdf.open("pdf", make_pdf("T", history, figure))
     assert pages == [(46, "bad"), (47, "good")]       # 같은 쪽 같은 문장은 한 번만
     assert sum(len(page.get_images()) for page in doc) == 2
+
+
+def test_reason_in_the_record_and_correction_has_no_source_number():
+    history = _history("답변")
+    history[0]["turns"][0]["findings"][0]["reason"] = "근거 [1]과 [2]는 59.4라고 합니다."
+    history[0]["guide"] = {"tips": ["팁"], "frame": [], "sentences": [], "correction": {
+        "reason": "근거 [1]에서 59.4라고 합니다.", "quote": "q", "location": "내 논문 46쪽"}}
+    text = " ".join(_text(make_pdf("T", history, lambda e, tone: None)).split())
+    assert "근거는 59.4라고 합니다." in text and "근거에서 59.4라고 합니다. (내 논문 46쪽)" in text
+    assert "[1]" not in text and "[2]" not in text
+
+
+def test_reason_with_a_wrong_value_is_left_out_of_the_record():
+    history = _history("답변")
+    finding = history[0]["turns"][0]["findings"][0]
+    finding["reason"] = "근거는 F1이 61.2라고 합니다."
+    text = " ".join(_text(make_pdf("T", history, lambda e, tone: None)).split())
+    assert "61.2" not in text and "Removing both features drops F1 to 59.4." in text
+    finding["reason"] = "근거는 F1이 59.4라고 합니다."
+    assert "근거는 F1이 59.4라고 합니다." in " ".join(_text(make_pdf("T", history, lambda e, tone: None)).split())

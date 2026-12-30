@@ -18,6 +18,8 @@ LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
 # 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다
 FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기", "근거 확인"})
 fast_mode = os.getenv("RNGD_FAST") == "1"      # .env로 켜거나, eval_answers의 --fast가 켭니다
+# 늘 짧게 생각하는 단계. 일치 재확인은 시험 16개에서 EXAONE보다 덜 막고 빨라서 120b low로 정했습니다
+LOW_STEPS = frozenset({"일치 재확인"})
 _LOG_FIELDS = ["time", "step", "model", "seconds", "input_tokens", "output_tokens"]
 
 
@@ -61,7 +63,8 @@ def parse_json(text: str, schema: type[BaseModel]) -> BaseModel:
 
 def call_json(step: str, model: str, prompt: ChatPromptTemplate, schema: type[BaseModel], **values) -> BaseModel:
     """형식이 틀리면 한 번 더 부릅니다."""
-    effort = "low" if fast_mode and step in FAST_STEPS and model == settings.llm_model else None
+    low = step in LOW_STEPS or (fast_mode and step in FAST_STEPS)
+    effort = "low" if low and model == settings.llm_model else None
 
     def record(message):
         # 서버가 요청과 다른 모델로 답할 수 있어서 응답에 적힌 이름을 남깁니다

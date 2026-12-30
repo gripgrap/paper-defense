@@ -1,18 +1,23 @@
 """보고서의 '이렇게 답하세요', 답변 틀, 답변에 쓸 논문 문장을 만듭니다.
 
-심문이 끝난 뒤 보고서를 열 때만 만듭니다. 심문 중에 보이면 정답 힌트가 되기 때문입니다.
+심문 중에 보이면 정답 힌트가 되므로 보고서에만 넣습니다. 결과 화면을 빨리 열도록, 모델이 문장을 고르는 일은
+한 질문에서 '일치'가 아닌 판정이 처음 나올 때 뒤에서 시작해 두고(Prefetch), 보고서를 열 때 최종 판정으로 마무리합니다.
 '이렇게 답하세요'와 답변 틀의 빈칸은 코드에 적어 둔 문장입니다. 모델은 참고할 글에서 문장을 고르고 번역만 하며,
 고른 문장이 그 글에 정말 있는지, 번역에 원문에 없는 숫자가 들어가지 않았는지 코드가 확인합니다.
 """
 import re
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+
+import requests
 
 from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
+from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .evidence import find_quote, format_docs, location, quote_exists, to_evidence
+from .evidence import find_quote, format_docs, location, quote_exists, shown_reason, to_evidence
 from .judge import CONTRADICTION, _numbers
 from .llm import LLMFormatError, call_json
 from .page_image import exponents_on
@@ -23,7 +28,8 @@ from .retrieval import previous_chunk, search, stored_chunk
 
 MAX_SENTENCES = 3
 SEARCH_DOCS = 4         # basis의 인용문으로 내 논문에서 더 찾아 넣는 글 수
-WORKERS = 2             # 질문 두 개씩 동시에 부릅니다
+WORKERS = 2             # 보고서를 열 때 남은 질문은 두 개씩 동시에 부릅니다
+MODEL_ERRORS = (OpenAIError, requests.RequestException, LLMFormatError)
 CORRECT_FIRST = "먼저 틀린 부분을 바로잡으세요."
 _CUT = re.compile(r"[a-z]")      # 영어 소문자로 시작하는 인용문은 문장 중간부터 잘린 것으로 봅니다
 
@@ -92,12 +98,9 @@ def _against(item: dict) -> dict | None:
 
 
 def _correction(finding: dict) -> dict:
-    """'바로잡을 부분'. 판정 때 모델이 쓴 이유를 그대로 쓰되, 근거 글과 주장에 없는 숫자가 있으면 원문만 보여 줍니다."""
+    """'바로잡을 부분'. 판정 때 모델이 쓴 이유를 그대로 쓰되, 근거 문장과 주장에 없는 값이 있으면 원문만 보여 줍니다."""
     evidence = finding["evidence"]
-    reason = finding["reason"].strip()
-    if _numbers(reason) - _numbers(evidence["text"]) - _numbers(finding["claim"]):
-        reason = ""
-    return {"reason": reason, "quote": evidence["quote"], "location": location(evidence)}
+    return {"reason": shown_reason(finding), "quote": evidence["quote"], "location": location(evidence)}
 
 
 def _lost_numbers(evidence: dict) -> frozenset[str]:
@@ -131,14 +134,16 @@ def _sentence(evidence: dict, meaning: str = "") -> dict:
             "where": where, "page": evidence["page"]}
 
 
-def _pick(item: dict, docs: list[Document], against: dict | None, dropped: list[dict]) -> list[dict]:
+def pick_sentences(item: dict) -> dict:
+    """모델이 답변에 쓸 문장을 고르고, 코드가 그 글에 없거나 잘린 문장과 숫자가 틀린 번역을 거릅니다.
+    item은 그때까지의 답변이 든 질문 하나입니다. 모델 오류는 그대로 올립니다."""
+    finding = _against(item)
+    against = finding["evidence"] if finding else None
+    docs = _reference_docs(item, against)
     must = f"\n- 아래 문장을 그대로 첫 번째로 고르세요: {against['quote']}" if against else ""
-    try:
-        picks = call_json("답변에 쓸 문장", settings.llm_model, pick_prompt, Picks,
-                          must=must, question=item["question"], context=format_docs(docs)).sentences
-    except LLMFormatError:      # 형식이 두 번 틀려도 보고서는 나와야 하므로 basis로 대신합니다
-        picks = []
-    chosen, seen = [], set()
+    picks = call_json("답변에 쓸 문장", settings.llm_model, pick_prompt, Picks,
+                      must=must, question=item["question"], context=format_docs(docs)).sentences
+    chosen, seen, dropped = [], set(), []
     for s in picks:
         if _CUT.match(s.quote.strip()):
             dropped.append({"text": s.quote, "reason": "문장 중간부터 잘림"})
@@ -158,10 +163,7 @@ def _pick(item: dict, docs: list[Document], against: dict | None, dropped: list[
             dropped.append({"text": meaning, "reason": "PDF에서 지수가 붙어 읽힌 숫자"})
             meaning = ""
         chosen.append(_sentence(evidence, meaning))
-    if against:     # 어긋난 근거 문장은 모델이 고르지 않았어도 맨 앞에 둡니다
-        first = [c for c in chosen if find_quote(c["quote"], against["quote"]) or find_quote(against["quote"], c["quote"])]
-        chosen = (first or [_sentence(against)]) + [c for c in chosen if c not in first]
-    return chosen[:MAX_SENTENCES + (1 if against else 0)]
+    return {"sentences": chosen, "dropped": dropped}
 
 
 def _frame(sentences: list[dict], kind: str) -> list[dict]:
@@ -179,25 +181,99 @@ def _frame(sentences: list[dict], kind: str) -> list[dict]:
     return parts
 
 
-def make_guide(item: dict) -> dict:
-    """item은 끝난 질문 하나(history의 항목)입니다."""
+def finish_guide(item: dict, picked: dict | None) -> dict:
+    """끝난 질문의 최종 판정으로 마무리합니다. 바로잡을 부분과 어긋난 근거 문장은 코드가 붙입니다.
+    picked가 None이면(문장을 고르지 못함) 질문을 만들 때 쓴 문장을 보여 줍니다."""
     kind = item["kind"] if item["kind"] in TIPS else DEFAULT_KIND
     finding = _against(item)
     against = finding["evidence"] if finding else None
-    dropped: list[dict] = []
-    sentences = _pick(item, _reference_docs(item, against), against, dropped)
+    chosen = list(picked["sentences"]) if picked else []
+    if against:     # 어긋난 근거 문장은 모델이 고르지 않았어도 맨 앞에 둡니다
+        first = [c for c in chosen if find_quote(c["quote"], against["quote"]) or find_quote(against["quote"], c["quote"])]
+        chosen = (first or [_sentence(against)]) + [c for c in chosen if c not in first]
+    sentences = chosen[:MAX_SENTENCES + (1 if against else 0)]
     if not sentences and item.get("basis"):     # 고른 문장이 모두 버려지면 질문을 만들 때 쓴 문장을 보여 줍니다
         sentences = [_sentence(item["basis"])]
     return {"tips": ([CORRECT_FIRST] if finding else []) + TIPS[kind], "correction": _correction(finding) if finding else None,
-            "frame": _frame(sentences, kind), "sentences": sentences, "dropped": dropped}
+            "frame": _frame(sentences, kind), "sentences": sentences, "dropped": picked["dropped"] if picked else []}
 
 
-def add_guides(history: list[dict]) -> list[dict]:
-    """'처음부터 일치'가 아닌 질문 가운데 아직 없는 것만 만듭니다."""
+def make_guide(item: dict) -> dict:
+    """item은 끝난 질문 하나(history의 항목)입니다."""
+    try:
+        picked = pick_sentences(item)
+    except LLMFormatError:      # 형식이 두 번 틀려도 보고서는 나와야 하므로 basis로 대신합니다
+        picked = None
+    return finish_guide(item, picked)
+
+
+class Prefetch:
+    """심문 중에 답변에 쓸 문장을 뒤에서 미리 고릅니다. 한 번에 하나씩, (심문, 질문 번호)마다 한 번만 부릅니다.
+    결과는 여기에만 두고 심문 상태에는 넣지 않으므로 심문 중 화면과 응답에는 나오지 않습니다."""
+
+    def __init__(self) -> None:
+        self._jobs: dict[tuple[str, int], Future] = {}
+        self._lock = threading.Lock()
+        self._pool: ThreadPoolExecutor | None = None
+
+    def start(self, session_id: str, number: int, item: dict) -> None:
+        with self._lock:
+            if (session_id, number) in self._jobs:
+                return
+            if self._pool is None:      # 서버를 끈 뒤 테스트처럼 다시 쓰는 경우에도 새로 만듭니다
+                self._pool = ThreadPoolExecutor(1, thread_name_prefix="guide")
+            self._jobs[(session_id, number)] = self._pool.submit(pick_sentences, item)
+
+    def take(self, session_id: str) -> dict[int, Future]:
+        """보고서를 열 때 이 심문의 일을 넘겨받습니다. 넘긴 뒤에는 다시 부르지 않도록 지웁니다."""
+        with self._lock:
+            keys = [k for k in self._jobs if k[0] == session_id]
+            return {number: self._jobs.pop((sid, number)) for sid, number in keys}
+
+    def forget(self, session_id: str, number: int) -> None:
+        """질문을 처음부터 다시 하면 앞의 답변으로 고른 문장은 쓰지 않습니다. 만드는 중이면 결과만 버립니다."""
+        with self._lock:
+            job = self._jobs.pop((session_id, number), None)
+        if job:
+            job.cancel()
+
+    def drop_waiting(self, keep: str = "") -> None:
+        """새 심문을 시작하면 다른 심문의 아직 시작하지 않은 일은 미룹니다. 그 보고서를 열 때 만듭니다."""
+        with self._lock:
+            for (session_id, _), job in self._jobs.items():
+                if session_id != keep:
+                    job.cancel()
+
+    def close(self, wait: bool = False) -> None:
+        """서버를 끌 때 기다리는 일은 버립니다. 만드는 중인 하나는 결과만 버려집니다."""
+        with self._lock:
+            pool, self._pool = self._pool, None
+            for job in self._jobs.values():
+                job.cancel()
+        if pool:
+            pool.shutdown(wait=wait, cancel_futures=True)
+
+
+def _picked(item: dict, job: Future | None) -> dict | None:
+    """뒤에서 만든 것이 있으면 그것만 기다려 씁니다. 시작하지 않았거나 실패했으면 한 번 더 만들고, 그래도 안 되면 None."""
+    if job is not None and not job.cancel():        # 만드는 중이거나 끝난 일
+        try:
+            return job.result()
+        except Exception:       # 뒤에서 난 오류는 알릴 곳이 없으므로 여기서 다시 만듭니다. 다시 만들 때의 예상 밖 오류는 그대로 올립니다
+            pass
+    try:
+        return pick_sentences(item)
+    except MODEL_ERRORS:
+        return None
+
+
+def add_guides(history: list[dict], jobs: dict[int, Future] | None = None) -> list[dict]:
+    """'처음부터 일치'가 아닌 질문 가운데 아직 없는 것만 만듭니다. jobs는 심문 중에 뒤에서 시작한 일입니다."""
+    jobs = jobs or {}
     tags = {i["number"]: i["tag"] for i in report_items(history)}
     todo = [n for n, item in enumerate(history, 1) if tags[n] != FIRST_TRY and "guide" not in item]
     if not todo:
         return history
     with ThreadPoolExecutor(WORKERS) as pool:
-        guides = dict(zip(todo, pool.map(lambda n: make_guide(history[n - 1]), todo)))
+        guides = dict(zip(todo, pool.map(lambda n: finish_guide(history[n - 1], _picked(history[n - 1], jobs.get(n))), todo)))
     return [{**item, "guide": guides[n]} if n in guides else item for n, item in enumerate(history, 1)]

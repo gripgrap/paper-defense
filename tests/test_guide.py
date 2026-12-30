@@ -1,4 +1,9 @@
 """보고서의 '이렇게 답하세요', 답변 틀, 답변에 쓸 논문 문장. 모델이 고른 문장을 코드가 걸러 내는지 봅니다."""
+import threading
+import time
+from concurrent.futures import Future
+
+import requests
 from test_api import answer, client  # noqa: F401  (client는 pytest fixture)
 from test_graph import CORE, MAIN, Fake, doc
 
@@ -143,3 +148,106 @@ def test_contradiction_shows_the_reason_or_only_the_quote(monkeypatch):
     report = make_report(history)
     assert "**바로잡을 부분**" in report and "이유입니다. (내 논문 6쪽)" in report
     assert report.index("**바로잡을 부분**") < report.index("**답변 틀**")
+
+
+def _hold_picks(monkeypatch, fake):
+    """답변에 쓸 문장 고르기를 gate가 열릴 때까지 붙잡아 둡니다."""
+    started, gate = threading.Event(), threading.Event()
+
+    def call(step, *a, **v):
+        if step == "답변에 쓸 문장":
+            started.set()
+            gate.wait(5)
+        return fake.call(step, *a, **v)
+
+    monkeypatch.setattr(guide, "call_json", call)
+    return started, gate
+
+
+def test_answer_does_not_wait_and_report_waits_only_for_the_running_pick(client, monkeypatch):  # noqa: F811
+    fake, c = client(["어긋남", "일치"])
+    started, gate = _hold_picks(monkeypatch, fake)
+    s = c.post("/sessions", json={}).json()
+    begin = time.perf_counter()
+    first = answer(c, s["id"]).json()       # 모순: 판정 응답은 문장 고르기를 기다리지 않습니다
+    assert time.perf_counter() - begin < 2 and first["turns"][0]["verdict"] == "모순"
+    assert started.wait(2) and not gate.is_set()        # 응답이 온 뒤에도 뒤에서 고르는 중입니다
+    answer(c, s["id"], "고친 답변")
+    answer(c, s["id"], "처음부터 맞는 답")
+    threading.Timer(0.3, gate.set).start()      # 결과 화면을 여는 동안 끝납니다
+    report = c.get(f"/sessions/{s['id']}/report").json()
+    assert [i["tag"] for i in report["to_fix"]] == ["고쳐서 일치"]
+    assert report["to_fix"][0]["guide"]["sentences"][0]["quote"] == MAIN and report["to_fix"][0]["guide"]["frame"]
+    c.get(f"/sessions/{s['id']}/report.pdf")
+    assert fake.steps.count("답변에 쓸 문장") == 1
+
+
+def test_guide_made_in_the_background_never_shows_during_the_interview(client):  # noqa: F811
+    from defense import api
+    fake, c = client(["어긋남", "일치"])
+    s = c.post("/sessions", json={}).json()
+    during = [answer(c, s["id"]).text]
+    api.prefetch._jobs[(s["id"], 1)].result(5)      # 뒤에서 다 만든 뒤에도
+    during += [answer(c, s["id"], "고친 답변").text, c.get(f"/sessions/{s['id']}").text]
+    meaning = fake.picks.sentences[0].meaning
+    assert not any(word in text for text in during for word in ("guide", "sentences", "답변 틀", "이렇게 답하세요", meaning))
+    answer(c, s["id"], "x")
+    assert meaning in str(c.get(f"/sessions/{s['id']}/report").json()["to_fix"][0]["guide"])
+
+
+def test_failed_background_pick_is_made_again_then_falls_back(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남", "일치"])
+    f.answer()
+    state = f.answer("고친 답변")
+    failed = Future()
+    failed.set_exception(requests.ConnectionError("x"))
+    history = guide.add_guides(state["history"], {1: failed})     # 뒤에서 실패: 한 번 더 만듭니다
+    assert history[0]["guide"]["sentences"][0]["quote"] == MAIN and f.steps.count("답변에 쓸 문장") == 1
+    f.picks = requests.ConnectionError("x")         # 다시 만들어도 실패하면 예비 방식(질문의 근거 문장)
+    item = {**state["history"][0], "basis": BASIS}
+    made = guide.add_guides([item], {1: failed})[0]["guide"]
+    assert made["sentences"][0]["quote"] == CORE and made["tips"] == guide.TIPS["맞춤 1"] and f.steps.count("답변에 쓸 문장") == 2
+
+
+def test_waiting_picks_are_dropped_on_new_session_and_shutdown(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남"])
+    started, gate = _hold_picks(monkeypatch, f)
+    item = {**f.graph.get_state(f.config).values["weak_points"][0], "turns": [f.answer()["turns"][-1]]}
+    prefetch = guide.Prefetch()
+    prefetch.start("old", 1, item)      # 만드는 중
+    assert started.wait(2)
+    prefetch.start("old", 2, item)      # 차례를 기다리는 중
+    prefetch.start("old", 1, item)      # 같은 질문은 다시 넣지 않습니다
+    prefetch.drop_waiting(keep="new")
+    jobs = prefetch.take("old")
+    assert jobs[2].cancelled() and not jobs[1].cancelled() and len(jobs) == 2
+    prefetch.start("new", 1, item)
+    prefetch.close()        # 서버를 끔: 기다리던 일은 버리고 오류 없이 끝납니다
+    gate.set()
+    assert jobs[1].result(5)["sentences"] and f.steps.count("답변에 쓸 문장") == 1
+    prefetch.start("new", 2, item)      # 끈 뒤에 다시 써도 됩니다
+    assert prefetch.take("new")[2].result(5)["sentences"]
+    prefetch.close(wait=True)
+
+
+def test_correction_reason_has_no_source_number(monkeypatch):
+    Fake(monkeypatch, ["일치"])
+    against = to_evidence(doc(CORE, "main", 6), CORE)
+    finding = {"claim": "정확도가 80입니다", "relation": "어긋남", "reason": "근거 [1]은 73.6이라고 합니다.", "evidence": against}
+    item = _item("맞춤 2", _turn("모순", [finding]), basis=None)
+    # 글 번호 [1]의 1을 원문에 없는 숫자로 보지 않습니다
+    assert guide.make_guide(item)["correction"]["reason"] == "근거는 73.6이라고 합니다."
+    assert "근거는 73.6이라고 합니다. (내 논문 6쪽)" in make_report([{**item, "advice": "", "guide": guide.make_guide(item)}])
+
+
+def test_correction_with_a_wrong_value_shows_only_the_quote(monkeypatch):
+    Fake(monkeypatch, ["일치"])
+    against = to_evidence(doc("Our dataset contains 127k questions with answers.", "main", 100),
+                          "Our dataset contains 127k questions with answers.")
+
+    def correction(reason: str) -> dict:
+        finding = {"claim": "질문과 답이 5만 개입니다", "relation": "어긋남", "reason": reason, "evidence": against}
+        return guide.make_guide(_item("연구 기여", _turn("모순", [finding]), basis=None))["correction"]
+
+    assert correction("근거는 127만 개라고 합니다.")["reason"] == ""
+    assert correction("근거는 12만 7천 개라고 합니다.")["reason"] == "근거는 12만 7천 개라고 합니다."
