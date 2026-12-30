@@ -15,7 +15,7 @@ class Answer(BaseModel):
 
 @pytest.mark.parametrize("fast_mode, step, model, effort", [
     (True, "주장 추출", settings.llm_model, "low"),
-    (True, "근거 확인", settings.llm_model, "low"),
+    (True, "근거 확인", settings.llm_model, None),
     (True, "판정", settings.llm_model, None),
     (True, "주장 추출", "다른 모델", None),
     (False, "주장 추출", settings.llm_model, None),
