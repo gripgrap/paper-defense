@@ -43,6 +43,9 @@ def ask_ours(item: dict) -> dict:
         if "record" in update:
             turn = update["record"]["turns"][-1]
             break
+    # 질문에 답하지 않은 경우를 논문에서 근거를 찾지 못한 정답으로 세지 않는다.
+    if turn.get("no_claim") or turn.get("vague"):
+        return {"verdict": "모호" if turn.get("vague") else "무응답", "reason": turn["note"], "evidence": []}
     # 판정을 정한 근거를 모두 봅니다
     relation = {judge.SUPPORTED: "일치", judge.NO_EVIDENCE: ""}.get(turn["verdict"], "어긋남")
     findings = [f for f in turn["findings"] if f["relation"] == relation]
@@ -169,7 +172,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true", help="논문을 통째로 넣은 LLM을 잽니다")
     parser.add_argument("--same-docs", action="store_true", help="비교군과 같은 문서 3편에서만 찾습니다")
-    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기만 짧게 생각합니다")
+    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기를 짧게 처리합니다. RNGD_FAST_EVIDENCE=1이면 근거 확인도 포함합니다")
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
     if args.fast and args.baseline:

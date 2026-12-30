@@ -1,4 +1,6 @@
 """가짜 모델과 가짜 검색으로 흐름의 갈림길을 모두 확인합니다. API 키가 필요 없습니다."""
+from dataclasses import replace
+
 import pytest
 import requests
 from langchain_core.documents import Document
@@ -120,12 +122,22 @@ def test_unconfirmed_contradiction_is_not_pressed(monkeypatch, confirm):
     assert f.last["verdict"] == "근거 없음" and f.last["note"] and s["current"] == 1
 
 
-def test_no_evidence_searches_twice_more_and_opens_extra_references(monkeypatch):
+def test_main_first_stops_when_main_paper_is_sufficient(monkeypatch):
+    monkeypatch.setattr(g, "settings", replace(g.settings, main_first=True))
+    f = Fake(monkeypatch, ["일치"])
+    f.answer()
+    assert f.roles == [("main",)]
+    assert f.last["verdict"] == "일치"
+
+
+@pytest.mark.parametrize("enabled, first", [(False, ("main", "core")), (True, ("main",))])
+def test_no_evidence_searches_twice_more_and_opens_extra_references(monkeypatch, enabled, first):
+    monkeypatch.setattr(g, "settings", replace(g.settings, main_first=enabled))
     f = Fake(monkeypatch, ["일치"], enough=[False])
     s = f.answer()
     assert "판정" not in f.steps
     assert f.last["verdict"] == "근거 없음" and s["current"] == 1
-    assert f.roles == [("main", "core")] + [("main", "core", "extra")] * 2
+    assert f.roles == [first] + [("main", "core", "extra")] * 2
 
 
 def test_invented_quote_is_not_accepted(monkeypatch):

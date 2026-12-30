@@ -13,14 +13,20 @@ class Answer(BaseModel):
     ok: bool
 
 
+@pytest.mark.parametrize("fast_evidence", [False, True])
 @pytest.mark.parametrize("fast_mode, step, model, effort", [
     (True, "주장 추출", settings.llm_model, "low"),
     (True, "근거 확인", settings.llm_model, None),
+    (False, "근거 확인", settings.llm_model, None),
+    (True, "근거 확인", "다른 모델", None),
     (True, "판정", settings.llm_model, None),
     (True, "주장 추출", "다른 모델", None),
     (False, "주장 추출", settings.llm_model, None),
 ])
-def test_fast_mode_shortens_only_simple_steps(monkeypatch, tmp_path, fast_mode, step, model, effort):
+def test_fast_mode_shortens_only_simple_steps(monkeypatch, tmp_path, fast_mode, step, model, effort, fast_evidence):
+    monkeypatch.setattr(llm, "fast_evidence", fast_evidence)
+    if fast_evidence and fast_mode and step == "근거 확인" and model == settings.llm_model:
+        effort = "low"
     used = []
 
     def fake_get_llm(name, chosen):

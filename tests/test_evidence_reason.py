@@ -45,3 +45,10 @@ def test_reason_with_a_value_not_in_the_quote_or_claim_is_hidden():
     assert shown_reason(_finding(shown)) == shown
     assert shown_reason(_finding("근거 [1]은 127천 개라고 하고 주장은 5만 개라고 합니다.")) == "근거는 127천 개라고 하고 주장은 5만 개라고 합니다."
     assert shown_reason(_finding("근거는 숫자가 다릅니다.")) == "근거는 숫자가 다릅니다."
+
+
+def test_single_digit_measurement_does_not_match_section_or_decimal():
+    item = {"claim": "성능이 20점 떨어졌다", "evidence": {"quote": "F1 change 1.5"}}
+    assert not shown_reason({**item, "reason": "실제로는 1점 이하입니다."})
+    assert shown_reason({**item, "reason": "실제로는 1.5점입니다."})
+    assert number_values("제1장, 표 2, 3%, 4초") == {3, 4}
