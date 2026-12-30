@@ -129,12 +129,13 @@ textarea{width:100%;padding:18px 20px;border:1px solid var(--field);border-radiu
 .hero .alert{margin-top:24px}
 .reread{flex:1 1 480px;min-width:0;background:var(--panel);padding:26px 30px}
 .reread h2{font-size:18px;font-weight:600}
-.marks{position:relative;height:48px;margin-top:10px}
-.marks div{position:absolute;bottom:0;padding-left:8px;height:48px;font-size:15px;line-height:1.35;white-space:nowrap;border-left:2px solid}
-.marks strong{display:block;font-size:18px}
-.marks .flip{padding:0 8px 0 0;border-left:0;border-right:2px solid;text-align:right;transform:translateX(-100%)}
-.pages{display:flex;gap:1px;height:48px}
-.pages span{flex:1 1 0;background:var(--page)}
+.pages{position:relative;height:28px;margin-top:14px;background:#d5dae1}
+.pages span{position:absolute;top:0;bottom:0;width:5px;transform:translateX(-50%)}
+.page-ends{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:var(--muted)}
+.marks{display:flex;flex-wrap:wrap;gap:16px 12px;margin-top:16px}
+.marks div{flex:1 1 0;min-width:84px;border-top:3px solid;padding-top:8px;text-align:left}
+.marks strong{display:block;font-size:20px;font-weight:700;line-height:1.3}
+.marks .label{display:block;font-size:14px;color:inherit}
 .groups{display:flex;flex-wrap:wrap;gap:28px;margin-top:56px}
 .group{min-width:0;flex-basis:150px}
 .group-head{display:flex;align-items:baseline;gap:8px;font-weight:700;padding-bottom:10px}
@@ -161,6 +162,12 @@ textarea{width:100%;padding:18px 20px;border:1px solid var(--field);border-radiu
 .two .source-row strong{font-weight:400}
 .advice{margin-top:20px;background:var(--panel);padding:18px 22px}
 .advice strong{display:block;font-weight:600}
+.advice .label{margin-top:12px}
+.advice .points{margin-top:4px;padding-left:22px}
+.advice .note{margin-top:8px}
+.advice .source{margin-top:4px;font-size:15px;line-height:1.5;color:var(--muted)}
+.advice .frame{margin-top:4px}
+.advice .blank{background:var(--good-tint);color:var(--accent);font-weight:600;padding:1px 4px;border-radius:4px}
 .folder{border-top:1px solid var(--line)}
 .folder:last-of-type{border-bottom:1px solid var(--line)}
 .folder>summary{padding:28px 0;font-size:22px;font-weight:700;line-height:1.4}

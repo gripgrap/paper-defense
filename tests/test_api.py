@@ -1,22 +1,29 @@
 """가짜 모델로 화면이 쓰는 주소를 확인합니다."""
+from pathlib import Path
+
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from test_graph import Fake
 
-from defense import api, library
+from defense import api, guide, library
 from defense.ingest import find_page_offset
 
 
 @pytest.fixture
 def client(monkeypatch):
+    # 뒤에서 문장을 고르는 일은 테스트마다 따로 두고, 가짜 모델을 되돌리기 전에 끝날 때까지 기다립니다
+    prefetch = guide.Prefetch()
+    monkeypatch.setattr(api, "prefetch", prefetch)
+
     def make(relations, **options):
         fake = Fake(monkeypatch, relations, **options)
         monkeypatch.setattr(api, "graph", fake.graph)
         monkeypatch.setattr(api, "_require_key", lambda: None)
         monkeypatch.setattr(api.library, "status", lambda: {"state": "ready", "papers": [{"role": "main", "title": "T"}]})
         return fake, TestClient(api.app)
-    return make
+    yield make
+    prefetch.close(wait=True)
 
 
 def answer(c, session_id, text="답변"):
@@ -226,3 +233,39 @@ def test_page_image_only_for_papers_in_the_session(client, monkeypatch, tmp_path
     assert c.get(url, params={"paper_id": "p1", "page": 1, "tone": "red"}).status_code == 422
     assert c.get(f"/sessions/none/page-image", params={"paper_id": "p1", "page": 1}).status_code == 404
     assert c.get("/papers/cover").headers["content-type"] == "image/png"
+
+
+def test_vague_turn_view_shows_no_evidence(client):
+    from test_graph import MAIN
+    fake, c = client(["일치"], specific=[False])
+    s = c.post("/sessions", json={}).json()
+    first = answer(c, s["id"], "최적화된 최신 기술이 사용되었기 때문에")
+    turn = first.json()["turns"][0]
+    assert not first.json()["finished"] and turn["vague"] and turn["findings"] == []
+    assert turn["head"] == "질문에 구체적으로 답하지 않았습니다" and turn["note"] == "어떤 방법이나 이유인지 구체적으로 답해 주세요."
+    assert MAIN not in first.text and "47쪽" not in first.text
+    second = answer(c, s["id"], "좋은 방식이라서").json()
+    assert second["finished"] and second["turns"][-1]["note"] == "답변이 모호해 논문과 맞는지 확인할 수 없습니다."
+    assert second["closing"] == "다음 질문으로 넘어갑니다. 이 질문은 보고서에 남기겠습니다." and MAIN not in str(second)
+
+
+def test_reason_is_shown_without_the_source_number(client):
+    _, c = client(["어긋남"], reason="근거 [2]의 숫자와 다릅니다.")
+    s = c.post("/sessions", json={}).json()
+    turn = answer(c, s["id"]).json()["turns"][0]
+    assert turn["findings"][0]["reason"] == "근거의 숫자와 다릅니다."
+
+
+def test_hint_for_a_repeated_question_does_not_point_to_evidence():
+    script = (Path(api.__file__).parent / "static" / "interview.js").read_text(encoding="utf-8")
+    assert "blank ? '논문의 내용이나 결과를 넣어 답하세요.' : '오른쪽 근거를 보고 고쳐 답하세요.'" in script
+    assert "const blank = !first && (last.no_claim || last.vague);" in script
+
+
+def test_reason_with_a_wrong_value_is_not_shown(client):
+    from test_graph import MAIN
+    _, c = client(["어긋남"], reason="근거는 127만 개라고 합니다.")
+    s = c.post("/sessions", json={}).json()
+    view = answer(c, s["id"]).json()
+    assert view["turns"][0]["findings"][0]["reason"] == "" and view["turns"][0]["findings"][0]["quote"] == MAIN
+    assert "127만" not in str(view)

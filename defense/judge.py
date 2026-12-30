@@ -147,6 +147,28 @@ def confirm_contradiction(question: str, finding: dict) -> bool:
         return False
 
 
+class Specific(BaseModel):
+    reason: str | None = ""
+    specific: bool
+
+
+specific_prompt = ChatPromptTemplate.from_messages([
+    ("system", """졸업 논문 심사에서 [근거]와 맞는다고 본 답변이, 질문에 구체적으로 답한 것인지 확인하세요.
+- true: 질문이 묻는 내용(방법, 이유, 숫자, 대상)을 답변이 직접 말하고, [근거]가 그 내용을 뒷받침합니다. 짧거나 덜 자세해도 true입니다.
+- false: "좋은 기술", "여러 이유"처럼 무엇인지 밝히지 않아 어떤 논문에도 쓸 수 있는 말입니다.
+- false: 답변에 없는 내용을 채워 넣어야 [근거]와 맞는 답변입니다.
+- reason에 질문이 묻는 것과 답변이 실제로 말한 것을 한 문장으로 견준 다음, specific을 정하세요.
+- 이 JSON만 출력하세요: {{"reason": "비교한 내용", "specific": true 또는 false}}"""),
+    ("human", "[질문]\n{question}\n\n[답변]\n{answer}\n\n[근거]\n{quote}"),
+])
+
+
+def is_specific(question: str, answer: str, quotes: list[str], model: str) -> bool:
+    """'일치'로 본 답변이 모호하지 않은지 봅니다. 모델 오류는 그대로 올립니다."""
+    return call_json("일치 재확인", model, specific_prompt, Specific, question=question, answer=answer,
+                     quote="\n".join(quotes)).specific
+
+
 def decide(findings: list[dict]) -> str:
     """주장별 결과를 답변 하나의 판정으로 모읍니다."""
     against = {f["evidence"]["role"] for f in findings if f["relation"] == "어긋남"}

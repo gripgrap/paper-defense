@@ -1,9 +1,11 @@
 """가짜 모델과 가짜 검색으로 흐름의 갈림길을 모두 확인합니다. API 키가 필요 없습니다."""
 import pytest
+import requests
 from langchain_core.documents import Document
 from langgraph.types import Command
 
 from defense import graph as g
+from defense import guide
 from defense import judge, llm, questions
 from defense.report import make_report, report_items
 
@@ -18,18 +20,28 @@ def doc(text, role, page):
 
 class Fake:
     """relations: 판정을 부를 때마다 차례로 돌려줄 결과. 마지막 값은 계속 씁니다.
-    claims: 답변마다 뽑을 주장 수. 목록이면 relations처럼 차례로 씁니다."""
+    claims: 답변마다 뽑을 주장 수. 목록이면 relations처럼 차례로 씁니다.
+    specific: 일치 재확인 결과. 차례로 쓰고 마지막 값은 계속 씁니다. 예외를 넣으면 그 호출이 실패합니다.
+    reason: 판정이 돌려줄 이유."""
 
-    def __init__(self, monkeypatch, relations, confirm=True, claims=1, enough=(True,)):
+    def __init__(self, monkeypatch, relations, confirm=True, claims=1, enough=(True,), specific=(True,), reason="이유."):
         self.relations, self.confirm = list(relations), confirm
+        self.specific, self.reason = list(specific), reason
+        self.specific_asked = []      # 일치 재확인에 준 질문
         self.n_claims = list(claims) if isinstance(claims, list) else [claims]
         self.enough = list(enough)
         self.roles, self.steps = [], []
         monkeypatch.setattr(questions, "make_questions", lambda: [
             {"kind": "공통", "topic": f"주제{i}", "question": f"질문{i}", "basis": None} for i in (1, 2)])
         monkeypatch.setattr(g, "search", self.search)
+        monkeypatch.setattr(guide, "search", self.search)
+        monkeypatch.setattr(guide, "stored_chunk", lambda chunk_id, role: None)
+        monkeypatch.setattr(guide, "previous_chunk", lambda doc: None)
+        # 보고서의 답변에 쓸 문장. 테스트에서 바꿔 끼우거나 예외를 넣을 수 있습니다
+        self.picks = guide.Picks(sentences=[{"source": 1, "quote": MAIN, "meaning": "두 특징을 모두 빼면 성능이 크게 떨어집니다."}])
         monkeypatch.setattr(g, "log_call", lambda *a: None)
         monkeypatch.setattr(judge, "call_json", self.call)
+        monkeypatch.setattr(guide, "call_json", self.call)
         self.graph, self.config = g.build_graph(), g.run_config("t")
         self.state = self.graph.invoke({}, self.config)
 
@@ -47,8 +59,18 @@ class Fake:
             return schema(query="other")
         if schema is judge.Grade:
             return schema(enough=self.enough.pop(0) if len(self.enough) > 1 else self.enough[0])
+        if schema is judge.Specific:
+            self.specific_asked.append(v["question"])
+            value = self.specific.pop(0) if len(self.specific) > 1 else self.specific[0]
+            if isinstance(value, Exception):
+                raise value
+            return schema(reason="비교", specific=value)
         if schema is judge.Advice:
             return schema(advice="제안")
+        if schema is guide.Picks:
+            if isinstance(self.picks, Exception):
+                raise self.picks
+            return self.picks
         if schema is judge.Check:
             if self.confirm == "broken":
                 raise llm.LLMFormatError("x")
@@ -56,7 +78,7 @@ class Fake:
         relation = self.relations.pop(0) if len(self.relations) > 1 else self.relations[0]
         relation, source, quote = (relation + (None, None))[:3] if isinstance(relation, tuple) else (relation, None, None)
         source = source or 1
-        return schema(relation=relation, source=source, quote=quote or [MAIN, CORE][source - 1], reason="이유.")
+        return schema(relation=relation, source=source, quote=quote or [MAIN, CORE][source - 1], reason=self.reason)
 
     def answer(self, text="답변"):
         self.state = self.graph.invoke(Command(resume=text), self.config)
@@ -315,3 +337,86 @@ def test_advice_with_a_number_not_in_the_paper_is_dropped(monkeypatch):
     for text, kept in (("59.4로 떨어집니다.", True), ("61.2로 떨어집니다.", False)):
         monkeypatch.setattr(judge, "call_json", lambda *a, **k: judge.Advice(advice=text))
         assert (judge.make_advice("q", [turn]) == text) == kept
+
+
+def test_vague_supported_answer_is_asked_once_more_without_hints(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], specific=[False, True])
+    s = f.answer("최적화된 최신 기술이 사용되었기 때문에")
+    vague = f.last
+    assert s["current"] == 0 and s["prompt"] == "질문1"     # 같은 질문을 다시 묻습니다
+    assert vague["vague"] and vague["verdict"] == "근거 없음" and vague["findings"] == []
+    assert vague["note"] == g.VAGUE_GUIDE and "쪽" not in vague["note"] and MAIN not in str(vague)
+    s = f.answer("두 특징을 모두 빼면 성능이 크게 떨어집니다.")
+    assert s["current"] == 1 and [t["verdict"] for t in s["history"][0]["turns"]] == ["근거 없음", "일치"]
+    assert report_items(s["history"])[0]["tag"] == "고쳐서 일치"
+
+
+def test_vague_twice_ends_as_no_evidence_and_is_not_an_earlier_answer(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], specific=[False])
+    f.answer("좋은 기술이라서")
+    s = f.answer("여러 이유가 있어서")
+    last = s["history"][0]["turns"][-1]
+    assert s["current"] == 1 and last["verdict"] == "근거 없음" and last["note"] == g.VAGUE_NOTE and last["vague"]
+    assert g._earlier_answers(s) == []
+    assert f.steps.count("일치 재확인") == 2
+
+
+def test_vague_shares_the_repeat_with_a_blank_answer(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], claims=[0, 1], specific=[False])
+    f.answer("모르겠습니다")
+    s = f.answer("좋은 기술이라서")        # 이미 한 번 다시 물었으므로 더 묻지 않습니다
+    assert s["current"] == 1 and s["history"][0]["turns"][-1]["note"] == g.VAGUE_NOTE
+
+
+@pytest.mark.parametrize("error", [requests.ConnectionError("x"), llm.LLMFormatError("x")])
+def test_failed_specific_check_keeps_the_verdict(monkeypatch, error):
+    f = Fake(monkeypatch, ["일치"], specific=[error])
+    s = f.answer()
+    assert s["current"] == 1 and f.last["verdict"] == "일치" and not f.last["vague"] and f.last["findings"]
+
+
+@pytest.mark.parametrize("relation", ["어긋남", "없음"])
+def test_specific_check_only_for_supported(monkeypatch, relation):
+    f = Fake(monkeypatch, [relation], specific=[False])
+    f.answer()
+    assert "일치 재확인" not in f.steps and not f.last["vague"]
+
+
+def test_vague_answer_to_a_follow_up_is_checked_with_both_and_asked_the_original(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남", "일치"], specific=[False, True])
+    follow = f.answer("대화 약 2천 개입니다.")["prompt"]
+    assert "47쪽" in follow and MAIN in follow
+    s = f.answer("논문 쪽이 맞습니다.")
+    # 재질문에 짧게 한 답도 무엇에 대한 답인지 알 수 있게 원래 질문과 재질문을 함께 줍니다
+    assert f.specific_asked[0] == f"질문1\n(다시 물은 말) {follow}"
+    # 다시 물을 때는 쪽수와 원문이 든 재질문이 아니라 원래 질문을 보여 줍니다
+    assert s["current"] == 0 and s["prompt"] == "질문1" and f.last["vague"]
+    s = f.answer("대화 8천 개입니다.")
+    assert f.specific_asked[1] == "질문1"
+    assert s["current"] == 1 and [t["verdict"] for t in s["history"][0]["turns"]] == ["모순", "근거 없음", "일치"]
+
+
+def test_blank_answer_to_a_follow_up_is_still_asked_the_follow_up(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남"], claims=[1, 0])
+    follow = f.answer()["prompt"]
+    assert f.answer("모르겠습니다")["prompt"] == follow
+
+
+def test_vague_note_does_not_say_how_many_claims_were_checked(monkeypatch):
+    f = Fake(monkeypatch, ["일치"], claims=4, specific=[False])
+    f.answer("좋은 기술이라서")
+    assert f.last["note"] == g.VAGUE_GUIDE
+    s = f.answer("여러 이유가 있어서")
+    assert s["history"][0]["turns"][-1]["note"] == g.VAGUE_NOTE
+
+
+def test_follow_up_shows_the_reason_without_the_source_number(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남"], reason="근거 [1]은 두 특징을 빼면 성능이 떨어진다고 합니다.")
+    s = f.answer()
+    assert "근거는 두 특징을 빼면 성능이 떨어진다고 합니다. 어느 쪽이 맞습니까?" in s["prompt"] and "[1]" not in s["prompt"]
+
+
+def test_follow_up_hides_a_reason_with_a_value_not_in_the_quote(monkeypatch):
+    f = Fake(monkeypatch, ["어긋남"], reason="근거는 127만 개라고 합니다.")
+    s = f.answer()
+    assert s["prompt"] == f"내 논문 47쪽의 “{MAIN}”와 어긋납니다. 어느 쪽이 맞습니까?"

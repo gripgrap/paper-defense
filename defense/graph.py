@@ -2,15 +2,17 @@
 import time
 from typing import TypedDict
 
+import requests
 from langchain_core.documents import Document
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from openai import OpenAIError
 
 from . import judge, questions
 from .config import settings
-from .evidence import location
-from .llm import log_call
+from .evidence import location, shown_reason
+from .llm import LLMFormatError, log_call
 from .retrieval import search
 
 MAX_RETRIES = 2         # 근거를 못 찾았을 때 다시 찾는 횟수
@@ -18,6 +20,8 @@ MAX_FOLLOW_UPS = 2      # 모순일 때 다시 묻는 횟수
 MAX_BLANK_REPEATS = 1   # 확인할 주장이 없는 답변에 같은 질문을 다시 묻는 횟수
 BLANK_GUIDE = "논문의 내용이나 결과를 넣어 한 문장으로 답해 주세요."
 BLANK_CLOSING = "다음 질문으로 넘어갑니다. 이 질문은 보고서에 남기겠습니다."
+VAGUE_GUIDE = "어떤 방법이나 이유인지 구체적으로 답해 주세요."
+VAGUE_NOTE = "답변이 모호해 논문과 맞는지 확인할 수 없습니다."
 FIRST_ROLES = ("main", "core")             # 처음 찾을 때 보는 글
 RETRY_ROLES = ("main", "core", "extra")    # 다시 찾을 때는 추가 참고문헌까지 봅니다
 MIN_MAIN_DOCS = 2       # 판정에 쓰는 글 4개 가운데 내 논문에서 꼭 넣는 수
@@ -34,6 +38,7 @@ class State(TypedDict, total=False):
     verdict: str
     note: str
     rechecked: bool             # 두 번째 모델이 다시 봤는지
+    vague: bool | None          # '일치'인 답변이 모호한지. None이면 확인하지 않음
     retries: int
     follow_ups: int
     blank_repeats: int          # 주장이 없는 답변 때문에 다시 물은 횟수. follow_ups와 따로 셉니다
@@ -56,12 +61,15 @@ def ask(state: State) -> dict:
     return {"answer": answer, "retries": 0, "findings": [], "verdict": "", "note": "", "rechecked": False}
 
 
-def extract(state: State) -> dict:
-    # 재질문에 대한 답도 무엇에 대한 답인지 알 수 있게 원래 질문을 함께 줍니다
+def _asked(state: State) -> str:
+    """재질문에 대한 답도 무엇에 대한 답인지 알 수 있게 원래 질문을 함께 줍니다."""
     original = state["weak_points"][state["current"]]["question"]
-    question = original if state["prompt"] == original else f"{original}\n(다시 물은 말) {state['prompt']}"
-    claims, more = judge.extract_claims(question, state["answer"])
-    return {"more_claims": more, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
+    return original if state["prompt"] == original else f"{original}\n(다시 물은 말) {state['prompt']}"
+
+
+def extract(state: State) -> dict:
+    claims, more = judge.extract_claims(_asked(state), state["answer"])
+    return {"more_claims": more, "vague": None, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
                                              "finding": None} for c in claims]}
 
 
@@ -149,6 +157,8 @@ def judge_claims(state: State) -> dict:
 def after_judge(state: State) -> str:
     if state["verdict"] == judge.CONTRADICTION:
         return "recheck"
+    if state["verdict"] == judge.SUPPORTED:
+        return "check_specific"
     if state["verdict"] == judge.NO_EVIDENCE and state["claims"] and state["retries"] < MAX_RETRIES:
         return "rewrite"
     return "record"
@@ -166,6 +176,19 @@ def recheck(state: State) -> dict:
     return {"findings": findings, "verdict": judge.decide(findings), "note": note, "rechecked": True}
 
 
+def check_specific(state: State) -> dict:
+    """최종 판정이 '일치'일 때만, 답변이 질문에 구체적으로 답했는지 봅니다. 확인하지 못하면 원래 판정을 씁니다.
+    모호하면 근거와 쪽수가 힌트가 되지 않도록 대조 결과를 지우고 '근거 없음'으로 둡니다."""
+    quotes = [f["evidence"]["quote"] for f in state["findings"] if f["relation"] == "일치"]
+    try:
+        specific = judge.is_specific(_asked(state), state["answer"], quotes, settings.llm_model)
+    except (OpenAIError, requests.RequestException, LLMFormatError):
+        return {"vague": None}
+    if specific:
+        return {"vague": False}
+    return {"vague": True, "verdict": judge.NO_EVIDENCE, "findings": []}
+
+
 def _trace(state: State) -> list[str]:
     """화면의 '이렇게 확인했습니다'에 보여 줄 과정."""
     if not state["claims"]:
@@ -175,28 +198,35 @@ def _trace(state: State) -> list[str]:
         steps.append(f"근거가 부족해 검색어를 바꿔 {state['retries']}번 더 검색")
     if state["rechecked"]:
         steps += ["문장과 주장을 비교해 모순으로 판정", "두 번째 모델이 같은 근거로 다시 확인"]
+    if state.get("vague"):
+        return steps + ["질문에 구체적으로 답했는지 확인", "답변이 모호해 근거 없음으로 판정"]
     if not state["rechecked"] or state["verdict"] != judge.CONTRADICTION:
         steps.append(f"{state['verdict']}으로 판정" if state["verdict"] == judge.NO_EVIDENCE
                      else f"문장과 주장을 비교해 {state['verdict']}로 판정")
+    if state.get("vague") is False:
+        steps.append("질문에 구체적으로 답했는지 확인")
     return steps
 
 
 def record(state: State) -> dict:
-    no_claim = not state["claims"]
+    no_claim, vague = not state["claims"], bool(state.get("vague"))
+    repeats_left = state.get("blank_repeats", 0) < MAX_BLANK_REPEATS
     if no_claim:        # 정답이나 쪽수 힌트 없이 다시 답하는 방법만 알립니다
-        note = BLANK_CLOSING if state.get("blank_repeats", 0) >= MAX_BLANK_REPEATS else BLANK_GUIDE
+        note = BLANK_GUIDE if repeats_left else BLANK_CLOSING
+    elif vague:         # 모호한 답변도 같은 횟수 안에서 한 번만 다시 묻습니다
+        note = VAGUE_GUIDE if repeats_left else VAGUE_NOTE
     else:
         note = state["note"]
-    if state["more_claims"]:
+    if state["more_claims"] and not vague:     # 모호하면 대조 결과를 지웠으므로 몇 가지를 확인했는지 말하지 않습니다
         note = f"{note} 답변에 확인할 내용이 많아 중요한 {judge.MAX_CLAIMS}가지만 확인했습니다.".strip()
     turn = {"prompt": state["prompt"], "answer": state["answer"], "verdict": state["verdict"] or judge.NO_EVIDENCE,
             "findings": state["findings"], "note": note, "partial": state["more_claims"], "trace": _trace(state),
-            "no_claim": no_claim}
+            "no_claim": no_claim, "vague": vague}
     return {"turns": state["turns"] + [turn], "verdict": turn["verdict"]}
 
 
 def after_record(state: State) -> str:
-    if state["turns"][-1]["no_claim"]:
+    if state["turns"][-1]["no_claim"] or state["turns"][-1].get("vague"):
         return "repeat" if state.get("blank_repeats", 0) < MAX_BLANK_REPEATS else "next_question"
     # 모순은 최대 2회, 참고문헌과만 다르면 이유를 한 번만 묻습니다
     limit = {judge.CONTRADICTION: MAX_FOLLOW_UPS, judge.REFERENCE_DIFFERS: 1}.get(state["verdict"], 0)
@@ -204,8 +234,12 @@ def after_record(state: State) -> str:
 
 
 def repeat(state: State) -> dict:
-    """같은 말(모순 재질문 중이었다면 그 재질문)을 그대로 다시 묻습니다. follow_ups는 바꾸지 않습니다."""
-    return {"blank_repeats": state.get("blank_repeats", 0) + 1}
+    """확인할 내용이 없으면 같은 말(모순 재질문 중이었다면 그 재질문)을 다시 묻습니다. follow_ups는 바꾸지 않습니다.
+    모호한 답변에는 원래 질문을 다시 묻습니다. 재질문에는 논문 쪽수와 원문이 들어 있어 힌트가 되기 때문입니다."""
+    update = {"blank_repeats": state.get("blank_repeats", 0) + 1}
+    if state["turns"][-1].get("vague"):
+        update["prompt"] = state["weak_points"][state["current"]]["question"]
+    return update
 
 
 def follow_up(state: State) -> dict:
@@ -216,7 +250,8 @@ def follow_up(state: State) -> dict:
     finding = against[0]
     where, quote = location(finding["evidence"]), finding["evidence"]["quote"]
     if state["verdict"] == judge.CONTRADICTION:
-        text = f"{where}의 “{quote}”와 어긋납니다. {finding['reason']} 어느 쪽이 맞습니까?"
+        reason = shown_reason(finding)      # 근거 원문에 없는 값이 든 이유는 빼고 원문만 보여 줍니다
+        text = f"{where}의 “{quote}”와 어긋납니다. {reason + ' ' if reason else ''}어느 쪽이 맞습니까?"
     else:
         text = f"{where}에는 “{quote}”라고 나옵니다. 답변과 다른 이유를 설명해 주시겠습니까?"
     return {"prompt": text, "follow_ups": state["follow_ups"] + 1}
@@ -256,7 +291,8 @@ def restart_question(graph, config: dict, number: int) -> None:
 
 def build_graph(checkpointer=None):
     graph = StateGraph(State)
-    for node in (make_questions, ask, extract, retrieve, grade, rewrite, judge_claims, recheck, record, repeat, follow_up,
+    for node in (make_questions, ask, extract, retrieve, grade, rewrite, judge_claims, recheck, check_specific, record,
+                 repeat, follow_up,
                  next_question, write_advice):
         graph.add_node(node.__name__, node)
     graph.add_edge(START, "make_questions")
@@ -266,8 +302,9 @@ def build_graph(checkpointer=None):
     graph.add_edge("retrieve", "grade")
     graph.add_conditional_edges("grade", after_grade, ["rewrite", "judge_claims"])
     graph.add_edge("rewrite", "retrieve")
-    graph.add_conditional_edges("judge_claims", after_judge, ["recheck", "rewrite", "record"])
+    graph.add_conditional_edges("judge_claims", after_judge, ["recheck", "check_specific", "rewrite", "record"])
     graph.add_edge("recheck", "record")
+    graph.add_edge("check_specific", "record")
     graph.add_conditional_edges("record", after_record, ["repeat", "follow_up", "next_question"])
     graph.add_edge("repeat", "ask")
     graph.add_edge("follow_up", "ask")

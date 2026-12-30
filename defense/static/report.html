@@ -6,7 +6,7 @@
 <title>진단 보고서 - 논문 디펜스 심문관</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=20261229-3">
+<link rel="stylesheet" href="style.css?v=20261230-2">
 </head>
 <body>
 <header>
@@ -26,8 +26,9 @@
     </div>
     <section class="reread" id="reread" aria-label="다시 읽을 쪽" hidden>
       <h2>다시 읽을 쪽</h2>
-      <div class="marks" id="marks"></div>
       <div class="pages" id="pages" role="img"></div>
+      <div class="page-ends"><span>1쪽</span><span id="last-page"></span></div>
+      <div class="marks" id="marks"></div>
     </section>
   </div>
   <section class="groups" id="groups" aria-label="질문별 결과"></section>
@@ -37,11 +38,14 @@
   </section>
   <div class="section" id="folders"></div>
 </main>
+<main class="empty-state" id="loading" role="status">
+  <p class="lead">답변 방향을 정리하고 있습니다</p>
+</main>
 <main class="empty-state" id="empty" hidden>
   <div class="alert" id="empty-error" role="alert"></div>
   <a class="primary" href="interview.html">심문 화면으로 가기</a>
 </main>
-<script src="common.js?v=20261229-3"></script>
-<script src="report.js?v=20261229-3"></script>
+<script src="common.js?v=20261230-2"></script>
+<script src="report.js?v=20261230-2"></script>
 </body>
 </html>

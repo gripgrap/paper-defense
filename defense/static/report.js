@@ -1,5 +1,7 @@
 const PARTIAL = '중요한 내용만 확인했습니다. 나머지는 직접 확인하세요.';
 const FIXED = '고쳐서 일치';
+const FRAME_NOTE = '빈칸은 내 말로 채우세요. 이미 위 문장에 있는 내용이면 지워도 됩니다.';
+const TRANSLATION_NOTE = '답변 틀의 논문 내용은 아래 원문의 자동 번역입니다.';
 
 function showError(message) {
   $('#error').replaceChildren();
@@ -14,34 +16,36 @@ const quoted = (label, text) => {
   return box;
 };
 
-// 본문 전체 쪽 가운데 근거가 나온 쪽을 표시합니다
+// 질문마다 내 논문 쪽 하나를 표시합니다. 쪽은 서버가 정합니다(판정 근거 → 답변에 쓸 논문 문장 → 질문의 근거 문장).
+// 쪽이 작은 것부터, 같은 쪽이면 추가 연습 필요를 먼저 놓습니다
+function rereadMarks(items) {
+  return items.filter((i) => i.reread_page).map((i) => ({
+    page: i.reread_page, number: i.number, fixed: i.tag === FIXED,
+    label: i.tag === FIXED ? `질문 ${i.number} (고침)` : `질문 ${i.number}`,
+  })).sort((a, b) => a.page - b.page || a.fixed - b.fixed || a.number - b.number);
+}
+
 function renderReread(items, main) {
-  const marks = new Map();
-  for (const item of items) {
-    const e = item.evidence;
-    if (!e || !main || e.paper_id !== main.id || !e.page || marks.has(e.page)) continue;
-    marks.set(e.page, { fixed: item.tag === FIXED, label: item.tag === FIXED ? '고친 답변' : item.tag });
-  }
-  if (!marks.size) return;
-  const total = Math.max(main.pages, ...marks.keys());
-  const bars = [];
-  for (let page = 1; page <= total; page += 1) {
-    const bar = el('span');
-    if (marks.has(page)) bar.style.background = marks.get(page).fixed ? 'var(--accent)' : 'var(--bad)';
-    bars.push(bar);
-  }
-  $('#pages').replaceChildren(...bars);
-  $('#pages').setAttribute('aria-label', `본문 ${total}쪽 가운데 ${[...marks.keys()].map((p) => `${p}쪽`).join(', ')}`);
-  // 가까운 두 쪽은 앞의 표시를 왼쪽으로 붙여 글자가 겹치지 않게 합니다. 오른쪽 끝에 가까우면 늘 왼쪽입니다
-  const placed = [...marks].sort(([a], [b]) => a - b).map(([page, m]) => ({ page, m, left: ((page - 0.5) / total) * 100 }));
-  placed.forEach((p, i) => { p.flip = p.left > 70 || (i + 1 < placed.length && placed[i + 1].left - p.left < 16); });
-  $('#marks').replaceChildren(...placed.map(({ page, m, left, flip }) => {
-    const node = el('div', `${m.fixed ? 'v-ok' : 'v-bad'}${flip ? ' flip' : ''}`);
-    node.style.left = `${left}%`;
-    node.append(el('strong', '', `${page}쪽`), el('span', 'label', m.label));
-    return node;
+  const marks = main ? rereadMarks(items) : [];
+  $('#reread').hidden = !marks.length;
+  if (!marks.length) return;
+  const total = Math.max(main.pages, ...marks.map((m) => m.page));
+  // 같은 쪽은 막대에 하나만 그립니다. 하나라도 추가 연습 필요면 빨간색입니다
+  const pages = new Map();
+  for (const m of marks) pages.set(m.page, (pages.get(m.page) ?? true) && m.fixed);
+  $('#pages').replaceChildren(...[...pages].map(([page, fixed]) => {
+    const tick = el('span');
+    tick.style.left = `${((page - 0.5) / total) * 100}%`;
+    tick.style.background = fixed ? 'var(--accent)' : 'var(--bad)';
+    return tick;
   }));
-  $('#reread').hidden = false;
+  $('#pages').setAttribute('aria-label', `본문 ${total}쪽 가운데 ${marks.map((m) => `${m.label} ${m.page}쪽`).join(', ')}`);
+  $('#last-page').textContent = `${total}쪽`;
+  $('#marks').replaceChildren(...marks.map((m) => {
+    const card = el('div', m.fixed ? 'v-ok' : 'v-bad');
+    card.append(el('strong', '', `${m.page}쪽`), el('span', 'label', m.label));
+    return card;
+  }));
 }
 
 function renderGroups(needs, fixed, correct) {
@@ -79,6 +83,41 @@ function evidenceColumn(item, papers, tone) {
   return column;
 }
 
+// 보고서 md, PDF와 같은 내용입니다. 아직 만들지 않은 예전 기록은 advice를 그대로 보여 줍니다
+function guideBox(item) {
+  const box = el('div', 'advice');
+  box.append(el('strong', '', '이렇게 답하세요'));
+  const guide = item.guide;
+  if (!guide) {
+    box.append(item.advice);
+    return box;
+  }
+  const tips = el('ol', 'points');
+  tips.append(...guide.tips.map((tip) => el('li', '', tip)));
+  box.append(tips);
+  if (guide.correction) {
+    const c = guide.correction;
+    // 판정 때 쓴 이유를 그대로 씁니다. 이유를 쓸 수 없으면 서버가 비워 두고 원문을 보여 줍니다
+    const text = c.reason ? `${c.reason} (${c.location})` : `“${c.quote}” (${c.location})`;
+    box.append(el('div', 'label', '바로잡을 부분'), el('p', 'frame', text));
+  }
+  if (guide.frame.length) {
+    const frame = el('p', 'frame');
+    guide.frame.forEach((part, i) => frame.append(i ? ' ' : '', part.blank ? el('mark', 'blank', part.text) : part.text));
+    box.append(el('div', 'label', '답변 틀'), frame, el('p', 'note', FRAME_NOTE));
+  }
+  if (guide.sentences.length) {
+    box.append(el('div', 'label', '답변에 쓸 논문 문장'));
+    if (guide.frame.length) box.append(el('p', 'note', TRANSLATION_NOTE));
+    box.append(...guide.sentences.map((s) => {
+      const row = el('p', 'source', `“${s.quote}” `);
+      row.append(el('span', 'muted', `(${s.location})`));
+      return row;
+    }));
+  }
+  return box;
+}
+
 function needsItem(item, papers) {
   const li = el('li', 'item');
   const head = el('div', 'item-head');
@@ -86,9 +125,7 @@ function needsItem(item, papers) {
   const two = el('div', 'two');
   two.append(quoted('마지막 답변', item.last_answer));
   if (item.tag !== '답변하지 못함') two.append(evidenceColumn(item, papers, 'bad'));     // 확인할 내용이 없어 찾지 않았습니다
-  const advice = el('p', 'advice');
-  advice.append(el('strong', '', '이렇게 답하세요'), item.advice);
-  li.append(head, two, advice);
+  li.append(head, two, guideBox(item));
   if (item.partial) li.append(el('p', 'note', PARTIAL));
   return li;
 }
@@ -103,7 +140,7 @@ function fixedItem(item, papers) {
   answers.append(first, last);
   const proof = el('div', 'two');
   proof.append(evidenceColumn(item, papers, 'good'), el('div'));
-  box.append(el('h3', '', item.question), answers, proof);
+  box.append(el('h3', '', item.question), answers, proof, guideBox(item));
   return box;
 }
 
@@ -167,7 +204,6 @@ async function load() {
       : [...report.to_fix, ...report.correct].some((i) => i.partial) ? '확인한 내용은 모두 논문과 맞습니다'
         : `답변 ${report.total}개가 모두 논문과 맞습니다`;
     $('#summary').textContent = `답변 ${report.total}개 가운데 ${report.total - report.needs_work}개는 논문과 일치합니다.`;
-    renderReread(report.to_fix, papers.find((p) => p.role === 'main'));
     renderGroups([...needs].sort(byNumber), fixed, correct);
     $('#needs-list').replaceChildren(...needs.map((item) => needsItem(item, papers)));
     $('#needs').hidden = !needs.length;
@@ -179,9 +215,12 @@ async function load() {
     $('#retry').onclick = (event) => startSession(event.target, showError, { retry_from: session.id });
     $('#save').onclick = (event) => savePdf(event.target);
     $('#result').hidden = false;
+    renderReread(report.to_fix, papers.find((p) => p.role === 'main'));
   } catch (error) {
     $('#empty-error').replaceChildren(icon('bad'), el('div', '', error.message));
     $('#empty').hidden = false;
+  } finally {
+    $('#loading').hidden = true;
   }
 }
 load();

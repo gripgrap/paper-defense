@@ -11,7 +11,8 @@ from pathlib import Path
 import pymupdf
 
 from .evidence import location
-from .report import FIRST_TRY, FIXED, NO_ANSWER, describe_turn, needs_work, report_items
+from .report import (FIRST_TRY, FIXED, FRAME_NOTE, TRANSLATION_NOTE, correction_text, describe_turn, needs_work,
+                     report_items, where)
 
 PAGE = pymupdf.paper_rect("a4")
 BODY = PAGE + (56, 56, -56, -56)
@@ -39,6 +40,10 @@ h3{font-size:11.5pt;line-height:1.45;font-weight:bold;margin:0}
 .quote{margin:2pt 0 0;padding:6pt 8pt;border:0.75pt solid #BCC5CF}
 .advice{margin-top:14pt;padding:8pt 10pt;background-color:#F4F6F8}
 .advice b{display:block}
+.advice ol{margin:2pt 0 0;padding-left:16pt}
+.where{color:#52606D}
+.source{margin:3pt 0 0;font-size:9pt;line-height:1.5;color:#52606D}
+.blank{color:#1F4E8C;font-weight:bold}
 .rule{border-top:0.75pt solid #D5DBE2;padding-top:12pt}
 .record{font-size:9pt;color:#52606D}
 """
@@ -134,13 +139,33 @@ def _figure_block(evidence: dict, name: str, archive: pymupdf.Archive, figure: F
     return f'<p class="label">근거 · {_esc(evidence["location"])}</p>{shown}'
 
 
+def _guide(item: dict) -> str:
+    """보고서 md의 guide_lines와 같은 내용입니다."""
+    guide = item["guide"]
+    if guide is None:
+        return f'<div class="advice"><b>이렇게 답하세요</b>{_esc(item["advice"])}</div>'
+    tips = "".join(f"<li>{_esc(tip)}</li>" for tip in guide["tips"])
+    body = f"<ol>{tips}</ol>"
+    if guide.get("correction"):
+        body += f'<p class="label">바로잡을 부분</p><p>{_esc(correction_text(guide["correction"]))}</p>'
+    if guide["frame"]:
+        frame = " ".join(f'<span class="blank">{_esc(p["text"])}</span>' if p["blank"] else _esc(p["text"])
+                         for p in guide["frame"])
+        body += f'<p class="label">답변 틀</p><p>{frame}</p><p class="note">{FRAME_NOTE}</p>'
+    if guide["sentences"]:
+        body += '<p class="label">답변에 쓸 논문 문장</p>'
+        if guide["frame"]:
+            body += f'<p class="note">{TRANSLATION_NOTE}</p>'
+        body += "".join(f'<p class="source">“{_esc(s["quote"])}” <span class="where">({_esc(s["location"])})</span></p>'
+                        for s in guide["sentences"])
+    return f'<div class="advice"><b>이렇게 답하세요</b>{body}</div>'
+
+
 def _item_blocks(item: dict, turns: list[dict], archive: pymupdf.Archive, figure: FigureMaker) -> list[str]:
     tone = "ok" if item["tag"] in (FIXED, FIRST_TRY) else "bad"
-    where = ("답변에 확인할 내용이 없어 찾지 않음" if item["tag"] == NO_ANSWER
-             else ", ".join(item["locations"]) or "뒷받침하는 문장을 찾지 못함")
     head = (f'<div class="rule"><p class="head"><span class="{tone}">{_esc(item["tag"])}</span>'
             f' · 질문 {item["number"]} · {_esc(item["topic"])}</p><h2>{_esc(item["question"])}</h2>'
-            f'{_answers(item)}<p class="label">근거 위치</p><p>{_esc(where)}</p>')
+            f'{_answers(item)}<p class="label">근거 위치</p><p>{_esc(where(item))}</p>')
     if item["partial"]:
         head += '<p class="note">중요한 내용만 확인했습니다. 답변의 나머지는 직접 확인하세요.</p>'
     head += "</div>"
@@ -149,7 +174,7 @@ def _item_blocks(item: dict, turns: list[dict], archive: pymupdf.Archive, figure
     blocks = [head] + [_figure_block(e, f"q{item['number']}-{n}.png", archive, figure)
                        for n, e in enumerate(_evidences(item, turns), 1)]
     if item["tag"] != FIRST_TRY:
-        blocks[-1] += f'<div class="advice"><b>이렇게 답하세요</b>{_esc(item["advice"])}</div>'
+        blocks[-1] += _guide(item)
     return blocks
 
 
