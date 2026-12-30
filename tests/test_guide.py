@@ -275,3 +275,5 @@ def test_no_basis_or_evidence_does_not_suggest_unrelated_quotes():
     result = guide.finish_guide(item, {"sentences": [{"quote": "Not relevant."}]})
     assert not result["sentences"] and not result["frame"]
     assert result["tips"]
+    item["turns"].append({"verdict": "근거 없음", "no_claim": True})
+    assert guide.finish_guide(item, None) == result

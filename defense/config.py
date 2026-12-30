@@ -6,6 +6,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+# 터미널에서 지정한 시연 모드는 .env 기본값보다 우선합니다.
+_rehearsal = os.getenv("DEFENSE_REHEARSAL")
 load_dotenv(PROJECT_DIR / ".env", override=True)
 
 
@@ -27,7 +29,7 @@ class Settings:
     chroma_dir: Path = PROJECT_DIR / "chroma_db"
     collection_name: str = "paper_defense"
 
-    rehearsal: bool = os.getenv("DEFENSE_REHEARSAL") == "1"
+    rehearsal: bool = (_rehearsal if _rehearsal is not None else os.getenv("DEFENSE_REHEARSAL")) == "1"
     source_scope: bool = os.getenv("DEFENSE_SOURCE_SCOPE") == "1"
     link_tables: bool = os.getenv("DEFENSE_LINK_TABLES") == "1"
     main_first: bool = os.getenv("DEFENSE_MAIN_FIRST") == "1"

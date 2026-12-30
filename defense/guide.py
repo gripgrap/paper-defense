@@ -195,7 +195,7 @@ def finish_guide(item: dict, picked: dict | None) -> dict:
     picked가 None이면(문장을 고르지 못함) 질문을 만들 때 쓴 문장을 보여 줍니다."""
     kind = item["kind"] if item["kind"] in TIPS else DEFAULT_KIND
     # 질문 자체에도 출처가 없으면 관련 검색 결과를 답변 근거처럼 제시하지 않는다.
-    last = item["turns"][-1]
+    last = next((t for t in reversed(item["turns"]) if not t.get("no_claim")), item["turns"][-1])
     if not item.get("basis") and last["verdict"] == NO_EVIDENCE and not last.get("no_claim"):
         return {"tips": ["제출한 자료에서 확인된 사실과 확인되지 않은 주장을 구분하세요.",
                          "주장을 뒷받침하는 자료가 있다면 출처와 쪽수를 준비하세요."],
