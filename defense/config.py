@@ -17,7 +17,7 @@ class Settings:
     llm_base_url: str = os.getenv("RNGD_LLM_BASE_URL", "")
     llm_api_key: str = os.getenv("RNGD_LLM_API_KEY", "")
     llm_model: str = os.getenv("RNGD_MODEL", "furiosa-ai/gpt-oss-120b")
-    check_model: str = os.getenv("RNGD_CHECK_MODEL", "furiosa-ai/EXAONE-4.5-33B-FP8")
+    check_model: str = os.getenv("RNGD_CHECK_MODEL", "furiosa-ai/gemma-4-31B-it-FP8-block")
     embedding_model: str = "furiosa-ai/Qwen3-Embedding-8B"
     reranker_model: str = "furiosa-ai/Qwen3-Reranker-8B"
 
