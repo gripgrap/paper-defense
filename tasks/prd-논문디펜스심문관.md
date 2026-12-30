@@ -76,7 +76,7 @@
 | 문서 읽기와 저장 | Docling, Chroma |
 | 검색 | Qwen3-Embedding-8B, BM25, RRF, Qwen3-Reranker-8B |
 | 질문과 판정 | GPT-OSS-120B |
-| 모순 재확인 | EXAONE-4.5-33B |
+| 모순 재확인 | Gemma-4-31B |
 | 흐름과 화면 | LangGraph, FastAPI |
 | NPU 연결 | Furiosa Endpoint. RNGD 서버 직접 서빙은 주소와 모델 이름만 바꿔 전환 |
 

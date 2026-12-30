@@ -15,8 +15,8 @@ from .config import PROJECT_DIR, settings
 from .models import get_llm
 
 LOG_PATH = PROJECT_DIR / "logs" / "calls.csv"
-# 판정은 짧게 생각하면 모순을 놓칠 수 있어서 넣지 않습니다
-FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기", "근거 확인"})
+# 근거 확인을 짧게 하면 모순 문제를 판정 전에 넘기는 일이 잦아서 넣지 않습니다. 판정도 같은 이유로 뺍니다
+FAST_STEPS = frozenset({"주장 추출", "검색어 바꾸기"})
 fast_mode = os.getenv("RNGD_FAST") == "1"      # .env로 켜거나, eval_answers의 --fast가 켭니다
 # 늘 짧게 생각하는 단계. 일치 재확인은 시험 16개에서 EXAONE보다 덜 막고 빨라서 120b low로 정했습니다
 LOW_STEPS = frozenset({"일치 재확인"})
