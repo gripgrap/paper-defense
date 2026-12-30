@@ -9,9 +9,10 @@ from langgraph.types import interrupt
 
 from . import judge, questions
 from .config import settings
+from .papers import current_papers, question_paper
 from .evidence import location
 from .llm import log_call
-from .retrieval import search
+from .retrieval import include_table, search
 
 MAX_RETRIES = 2         # 근거를 못 찾았을 때 다시 찾는 횟수
 MAX_FOLLOW_UPS = 2      # 모순일 때 다시 묻는 횟수
@@ -28,6 +29,7 @@ class State(TypedDict, total=False):
     current: int                # 지금 묻는 질문 번호 (0부터)
     prompt: str                 # 화면에 보여 줄 질문이나 재질문
     answer: str
+    target_id: str | None
     claims: list[dict]          # 주장, 써 본 검색어, 찾은 글, 근거가 충분한지, 대조한 결과
     more_claims: bool           # 확인하지 못하고 남긴 주장이 있는지
     findings: list[dict]        # 주장별 결과와 근거
@@ -61,7 +63,8 @@ def extract(state: State) -> dict:
     original = state["weak_points"][state["current"]]["question"]
     question = original if state["prompt"] == original else f"{original}\n(다시 물은 말) {state['prompt']}"
     claims, more = judge.extract_claims(question, state["answer"])
-    return {"more_claims": more, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
+    target = question_paper(original, current_papers()) if settings.source_scope else None
+    return {"target_id": target.id if target else None, "more_claims": more, "claims": [{"claim": c["claim"], "queries": [c["query"]], "docs": [], "enough": False,
                                              "finding": None} for c in claims]}
 
 
@@ -89,11 +92,22 @@ def retrieve(state: State) -> dict:
     # 본문 우선 모드에서도 재검색은 추가 참고문헌까지 포함한다.
     first_roles = ("main",) if settings.main_first else FIRST_ROLES
     roles = first_roles if state["retries"] == 0 else RETRY_ROLES
+    target = state.get("target_id")
+    if target:
+        roles = RETRY_ROLES
     claims = []
     for item in state["claims"]:
         if not item["enough"]:
             start = time.perf_counter()
-            found = _pick([doc for doc, _ in search(item["queries"][-1], k=settings.rerank_candidates, roles=roles)])
+            scope = {"paper_id": target} if target else {}
+            ranked = search(item["queries"][-1], k=settings.rerank_candidates, roles=roles, **scope)
+            # 한 편으로 좁힌 경우 비교군과 저자의 방법이 다른 문단에 나올 수 있다.
+            if target:
+                found = [doc for doc, _ in ranked if doc.metadata["paper_id"] == target][:2 * settings.default_k]
+            else:
+                found = _pick([doc for doc, _ in ranked])
+            if settings.link_tables:
+                found = include_table(found, tuple(sorted(roles)))
             log_call("검색", settings.reranker_model, time.perf_counter() - start)
             # 앞에서 찾은 글도 남겨 두고 함께 봅니다
             seen = {doc.metadata["chunk_id"] for doc in item["docs"]}
@@ -104,7 +118,7 @@ def retrieve(state: State) -> dict:
 
 def grade(state: State) -> dict:
     """찾은 글로 주장을 가릴 수 있는지 확인합니다."""
-    earlier = _earlier_answers(state)
+    earlier = [] if state.get("target_id") else _earlier_answers(state)
     return {"claims": [c if c["enough"] else
                        {**c, "enough": judge.has_enough_evidence(c["claim"], c["docs"] + earlier)}
                        for c in state["claims"]]}
@@ -128,6 +142,8 @@ def _check_main_paper(question: str, query: str, finding: dict) -> dict:
         return finding
     start = time.perf_counter()
     docs = [doc for doc, _ in search(f"{query} {finding['evidence']['quote']}", k=settings.default_k, roles=("main",))]
+    if settings.link_tables:
+        docs = include_table(docs, ("main",))
     log_call("내 논문 확인", settings.reranker_model, time.perf_counter() - start)
     in_main = judge.judge_claim(question, finding["claim"], docs)
     return in_main if in_main["relation"] != "없음" else finding
@@ -136,11 +152,16 @@ def _check_main_paper(question: str, query: str, finding: dict) -> dict:
 def judge_claims(state: State) -> dict:
     """근거가 충분한 주장만 대조합니다. 대조해도 가릴 수 없으면 다시 찾을 수 있게 표시합니다."""
     question = state["weak_points"][state["current"]]["question"]
-    earlier = _earlier_answers(state)
+    earlier = [] if state.get("target_id") else _earlier_answers(state)
     findings, claims = [], []
     for c in state["claims"]:
-        finding = c["finding"] or judge.judge_claim(question, c["claim"], c["docs"] + earlier if c["enough"] else [])
-        if not c["finding"]:
+        target = state.get("target_id")
+        if target and not c["finding"]:
+            # 지정 문헌에서 충분성 검사가 수치가 다른 반증까지 버리지 않도록 직접 대조한다.
+            finding = judge.judge_claim(question, c["claim"], c["docs"], scoped=True)
+        else:
+            finding = c["finding"] or judge.judge_claim(question, c["claim"], c["docs"] + earlier if c["enough"] else [])
+        if not target and not c["finding"]:
             finding = _check_main_paper(question, c["queries"][-1], finding)
         findings.append(finding)
         decided = finding["relation"] != "없음"

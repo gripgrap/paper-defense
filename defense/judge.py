@@ -104,11 +104,14 @@ judge_prompt = ChatPromptTemplate.from_messages([
 ])
 
 
-def judge_claim(question: str, claim: str, docs: list[Document]) -> dict:
+def judge_claim(question: str, claim: str, docs: list[Document], *, scoped: bool = False) -> dict:
     """근거 문장이 실제로 있을 때만 일치나 어긋남으로 인정합니다."""
     nothing = {"claim": claim, "relation": "없음", "evidence": None, "reason": ""}
     if not docs:
         return nothing
+    if scoped:
+        question += ("\n질문이 지정한 문헌의 해당 실험만 판단하세요. 관련 연구나 비교 모델은 저자의 방법이 아닙니다. "
+                     "실험 방법은 저자가 직접 선택하거나 사용했다고 밝힌 구절을 우선하세요. 비교표에 이름이 나온다는 사실이나 다른 이름이 없다는 사실로 채택을 추론하지 마세요. 같은 조건에서 서로 다른 값은 반증입니다. 대상과 조건을 직접 확인할 수 있는 문장을 인용하세요.")
     finding = call_json("판정", settings.llm_model, judge_prompt, Finding,
                         context=format_docs(docs), question=question, claim=claim)
     if finding.relation == "없음" or not finding.source or not 1 <= finding.source <= len(docs):

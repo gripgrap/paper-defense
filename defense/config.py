@@ -27,6 +27,8 @@ class Settings:
     chroma_dir: Path = PROJECT_DIR / "chroma_db"
     collection_name: str = "paper_defense"
 
+    source_scope: bool = os.getenv("DEFENSE_SOURCE_SCOPE") == "1"
+    link_tables: bool = os.getenv("DEFENSE_LINK_TABLES") == "1"
     main_first: bool = os.getenv("DEFENSE_MAIN_FIRST") == "1"
 
     chunk_size: int = 1200     # 글자 수
