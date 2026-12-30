@@ -109,7 +109,11 @@ def retrieve(state: State) -> dict:
         if not item["enough"]:
             start = time.perf_counter()
             scope = {"paper_id": target} if target else {}
-            ranked = search(item["queries"][-1], k=settings.rerank_candidates, roles=roles, **scope)
+            # 출처가 정해진 질문은 답변의 잘못된 수치나 명칭이 첫 검색을 편향시키지 않도록 한다.
+            query = item["queries"][-1]
+            if target and not state["retries"]:
+                query = state["weak_points"][state["current"]]["question"]
+            ranked = search(query, k=settings.rerank_candidates, roles=roles, **scope)
             # 한 편으로 좁힌 경우 비교군과 저자의 방법이 다른 문단에 나올 수 있다.
             if target:
                 found = [doc for doc, _ in ranked if doc.metadata["paper_id"] == target][:2 * settings.default_k]

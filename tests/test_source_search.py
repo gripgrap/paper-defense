@@ -39,6 +39,7 @@ def test_scoped_search_does_not_switch_paper_on_retry(monkeypatch):
     monkeypatch.setattr(graph, "log_call", lambda *args: None)
 
     def search(query, k, roles, paper_id):
+        assert query == ("Orchid(2019)" if retries == 0 else "first")
         assert paper_id == REF.id and "extra" in roles
         return [(main, 1), (ref, 0.8)]
 
