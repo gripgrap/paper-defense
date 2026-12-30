@@ -86,7 +86,9 @@ def _pick(ranked: list[Document]) -> list[Document]:
 
 def retrieve(state: State) -> dict:
     """근거가 충분하지 않은 주장만 검색합니다."""
-    roles = FIRST_ROLES if state["retries"] == 0 else RETRY_ROLES
+    # 본문 우선 모드에서도 재검색은 추가 참고문헌까지 포함한다.
+    first_roles = ("main",) if settings.main_first else FIRST_ROLES
+    roles = first_roles if state["retries"] == 0 else RETRY_ROLES
     claims = []
     for item in state["claims"]:
         if not item["enough"]:
