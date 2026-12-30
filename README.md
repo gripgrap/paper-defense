@@ -156,3 +156,14 @@ git switch -c Feat/eval-goldset
 - AI에 작업 범위와 수정할 파일을 지정합니다. 공통 API, 모델 설정, 평가 기준 변경은 먼저 합의하고 생성된 코드와 테스트 결과를 사람이 검토합니다.
 - API 키, SSH 키, 개인 메모, PDF 원문, 벡터 DB, 원시 로그는 커밋하지 않습니다.
 - [PR 양식](.github/pull_request_template.md)에 변경 이유와 검증 결과를 남기고 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)을 갱신합니다. 충돌 해결과 커밋 예시는 [협업 규칙](CONTRIBUTING.md)을 참고하세요.
+
+### 발표 시연
+
+기본 논문을 준비한 뒤 PowerShell에서 아래 명령으로 실행합니다. 사용자 업로드 목록이 있으면 해당 논문의 질문을 자동 생성합니다. 시연 모드에서도 검색과 판정, 보고서 생성은 실제 모델을 사용합니다.
+
+~~~powershell
+$env:DEFENSE_REHEARSAL="1"
+uv run uvicorn defense.api:app
+~~~
+
+시연이 끝나면 서버를 종료하고 같은 터미널에서 `$env:DEFENSE_REHEARSAL="0"`으로 되돌립니다. 시연 순서는 방해 문장, SQuAD 성능, 검색 문서 수, CoQA 규모, 사용자 평가입니다.

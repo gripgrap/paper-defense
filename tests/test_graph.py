@@ -200,7 +200,7 @@ def test_blank_then_correct_answer_is_supported(monkeypatch):
     f.answer("모르겠어")
     s = f.answer("둘 다 빼면 크게 떨어집니다")
     assert s["current"] == 1 and [t["verdict"] for t in s["history"][0]["turns"]] == ["근거 없음", "일치"]
-    assert _tags(s["history"])[1] == "처음부터 일치"
+    assert _tags(s["history"])[1] == "고쳐서 일치"
 
 
 def test_blank_answer_does_not_use_up_contradiction_follow_ups(monkeypatch):
