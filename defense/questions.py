@@ -126,6 +126,20 @@ def make_question(kind: str, query: str, instruction: str, fallback: str, used_q
     return {"kind": kind, "topic": topic or kind, "question": fallback, "basis": None}
 
 
+def rehearsal_questions() -> list[dict]:
+    """기본 논문 시연에서 질문만 고정합니다. 답과 근거는 매번 새로 검증합니다."""
+    prompts = [
+        ("한계", "방해 문장", "지문 끝에 방해 문장을 넣으면 독해 모델의 성능은 어떻게 됩니까?"),
+        ("맞춤 1", "독해 성능", "SQuAD 시험 데이터에서 모델의 성능은 어땠습니까?"),
+        ("방법 선택", "문서 검색", "Document Retriever는 질문마다 글을 몇 개 찾아서 넘깁니까?"),
+        ("연구 기여", "대화형 독해", "CoQA 데이터의 규모는 어느 정도입니까?"),
+        ("맞춤 2", "사용자 평가", "실제 사용자가 써 본 결과가 있습니까?"),
+    ]
+    return [dict(kind=k, topic=t, question=q, basis=None) for k, t, q in prompts]
+
+
 def make_questions() -> list[dict]:
+    if settings.rehearsal and not settings.library_path.exists():
+        return rehearsal_questions()
     used_quotes: set[str] = set()
     return [make_question(*question_type, used_quotes=used_quotes) for question_type in QUESTION_TYPES]

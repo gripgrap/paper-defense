@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from .config import settings
 from .evidence import find_quote, format_docs, location, quote_exists, shown_reason, to_evidence
-from .judge import CONTRADICTION, _numbers
+from .judge import NO_EVIDENCE, CONTRADICTION, _numbers
 from .llm import LLMFormatError, call_json
 from .page_image import exponents_on
 from .papers import current_papers
@@ -73,6 +73,7 @@ pick_prompt = ChatPromptTemplate.from_messages([
 - meaning은 quote의 한국어 번역만 씁니다. 심사장에서 그대로 말할 수 있게 "~습니다"로 끝내세요.
 - meaning에 설명, 이유, 다른 문장의 내용을 더하지 마세요.
 - 숫자와 단위는 원문 표기 그대로 쓰세요. 예를 들어 127k는 127k로 씁니다.
+- likely, possibly, probably 등 추정 표현은 가능성이나 추정으로 명시하세요.
 - 원문보다 강한 말로 바꾸지 말고, 원문에 없는 주어를 넣지 마세요.
 - 문장에 "the system", "this model"처럼만 적혀 있으면 이름을 추측해 넣지 말고 그대로 옮기세요.
 - [참고할 글]에는 무엇에 대한 설명인지 알 수 있게 바로 앞 조각이 함께 들어 있습니다.{must}
@@ -112,6 +113,11 @@ def _lost_numbers(evidence: dict) -> frozenset[str]:
     if not path.is_file():
         return frozenset()
     return exponents_on(str(path), evidence["page"] + paper.page_offset - 1, path.stat().st_mtime)
+
+
+def _lost_uncertainty(quote: str, meaning: str) -> bool:
+    uncertain = re.search(r"\b(?:likely|possibly|probably|perhaps|might)\b", quote, re.I)
+    return bool(uncertain and not re.search(r"가능성|추정|아마|수 있|보입니다|것 같|예상", meaning))
 
 
 def _reference_docs(item: dict, against: dict | None) -> list[Document]:
@@ -156,6 +162,9 @@ def pick_sentences(item: dict) -> dict:
             continue
         seen.add(evidence["quote"])
         meaning = s.meaning.strip()
+        if meaning and _lost_uncertainty(evidence["quote"], meaning):
+            dropped.append({"text": meaning, "reason": "원문의 추정 표현 누락"})
+            meaning = ""
         if _numbers(meaning) - _numbers(evidence["quote"]):     # 번역에 원문에 없는 숫자가 있으면 뜻만 뺍니다
             dropped.append({"text": meaning, "reason": "뜻에 원문에 없는 숫자"})
             meaning = ""
@@ -185,6 +194,12 @@ def finish_guide(item: dict, picked: dict | None) -> dict:
     """끝난 질문의 최종 판정으로 마무리합니다. 바로잡을 부분과 어긋난 근거 문장은 코드가 붙입니다.
     picked가 None이면(문장을 고르지 못함) 질문을 만들 때 쓴 문장을 보여 줍니다."""
     kind = item["kind"] if item["kind"] in TIPS else DEFAULT_KIND
+    # 질문 자체에도 출처가 없으면 관련 검색 결과를 답변 근거처럼 제시하지 않는다.
+    last = next((t for t in reversed(item["turns"]) if not t.get("no_claim")), item["turns"][-1])
+    if not item.get("basis") and last["verdict"] == NO_EVIDENCE and not last.get("no_claim"):
+        return {"tips": ["제출한 자료에서 확인된 사실과 확인되지 않은 주장을 구분하세요.",
+                         "주장을 뒷받침하는 자료가 있다면 출처와 쪽수를 준비하세요."],
+                "correction": None, "frame": [], "sentences": [], "dropped": []}
     finding = _against(item)
     against = finding["evidence"] if finding else None
     chosen = list(picked["sentences"]) if picked else []

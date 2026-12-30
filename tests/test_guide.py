@@ -251,3 +251,29 @@ def test_correction_with_a_wrong_value_shows_only_the_quote(monkeypatch):
 
     assert correction("근거는 127만 개라고 합니다.")["reason"] == ""
     assert correction("근거는 12만 7천 개라고 합니다.")["reason"] == "근거는 12만 7천 개라고 합니다."
+
+def test_uncertain_translation():
+    assert guide._lost_uncertainty("Likely because of the training data.", "훈련 데이터 때문입니다.")
+    assert not guide._lost_uncertainty("It might explain this.", "이것을 설명할 수 있습니다.")
+    assert not guide._lost_uncertainty("We used a baseline.", "기준 모델을 썼습니다.")
+
+
+def test_rehearsal_is_limited_to_default_library(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    path = tmp_path / "library.json"
+    monkeypatch.setattr(questions, "settings", replace(questions.settings, rehearsal=True, library_path=path))
+    items = questions.make_questions()
+    assert len({item["question"] for item in items}) == 5
+    assert all(item["basis"] is None for item in items)
+    path.touch()
+    monkeypatch.setattr(questions, "make_question", lambda *args, **kwargs: "generated")
+    assert questions.make_questions() == ["generated"] * len(questions.QUESTION_TYPES)
+
+def test_no_basis_or_evidence_does_not_suggest_unrelated_quotes():
+    item = {"kind": "한계", "basis": None, "turns": [{"verdict": "근거 없음"}]}
+    result = guide.finish_guide(item, {"sentences": [{"quote": "Not relevant."}]})
+    assert not result["sentences"] and not result["frame"]
+    assert result["tips"]
+    item["turns"].append({"verdict": "근거 없음", "no_claim": True})
+    assert guide.finish_guide(item, None) == result
