@@ -43,6 +43,9 @@ def ask_ours(item: dict) -> dict:
         if "record" in update:
             turn = update["record"]["turns"][-1]
             break
+    # 질문에 답하지 않은 경우를 논문에서 근거를 찾지 못한 정답으로 세지 않는다.
+    if turn.get("no_claim") or turn.get("vague"):
+        return {"verdict": "모호" if turn.get("vague") else "무응답", "reason": turn["note"], "evidence": []}
     # 판정을 정한 근거를 모두 봅니다
     relation = {judge.SUPPORTED: "일치", judge.NO_EVIDENCE: ""}.get(turn["verdict"], "어긋남")
     findings = [f for f in turn["findings"] if f["relation"] == relation]

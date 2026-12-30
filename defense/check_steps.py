@@ -35,10 +35,10 @@ def main() -> None:
                 docs = _pick([d for d, _ in search(c["query"], k=settings.rerank_candidates, roles=FIRST_ROLES)])
                 pages = [f"{d.metadata['title'][:12]} {d.metadata['page']}쪽" for d in docs]
                 print(f"  주장: {c['claim']}\n  검색어: {c['query']}\n  찾은 글: {', '.join(pages)}")
-                print(f"  근거 충분: {judge.has_enough_evidence(c['claim'], docs)}")
+                print(f"  근거 충분: {judge.has_enough_evidence(c['claim'], docs, question=item['question'])}")
                 if gold:    # 검색이 맞았다고 치고 근거 확인만 봅니다
                     answer_doc = Document(page_content=gold["text"], metadata={**gold, "role": "main"})
-                    print(f"  정답 글만 주었을 때 근거 충분: {judge.has_enough_evidence(c['claim'], [answer_doc])}")
+                    print(f"  정답 글만 주었을 때 근거 충분: {judge.has_enough_evidence(c['claim'], [answer_doc], question=item['question'])}")
 
 
 if __name__ == "__main__":

@@ -79,3 +79,35 @@ def test_table_link_is_local_unique_and_not_repeated(monkeypatch):
         assert retrieval.include_table([paragraph], roles) == [paragraph]
     finally:
         index.cache_clear()
+
+
+def test_retry_uses_original_question_once_without_answer(monkeypatch):
+    monkeypatch.setattr(graph, "settings", replace(graph.settings, main_first=True))
+    monkeypatch.setattr(judge, "rewrite_query", lambda claim, tried: "another query")
+    decided = dict(enough=True, queries=["keep"])
+    state = dict(current=0, retries=0, weak_points=[{"question": "어떤 실험입니까?"}],
+                 claims=[dict(enough=False, claim="틀린 수치", queries=["first"]), decided])
+    state.update(graph.rewrite(state))
+    assert state["claims"][0]["queries"] == ["first", "어떤 실험입니까?"]
+    assert state["claims"][1] is decided
+    assert graph.rewrite(state)["claims"][0]["queries"][-1] == "another query"
+
+
+@pytest.mark.parametrize("claim, retries, enabled, expected", [
+    ("약 12% 증가", 2, True, 1),
+    ("약 12% 증가", 1, True, 0),
+    ("증가", 2, True, 0),
+    ("약 12% 증가", 2, False, 0),
+])
+def test_final_table_check_requires_numeric_claim(monkeypatch, claim, retries, enabled, expected):
+    monkeypatch.setattr(graph, "settings", replace(graph.settings, link_tables=enabled))
+    docs = [chunk(MAIN, "other", "a"), chunk(MAIN, "|term|value|\n|gain|4%|", "b")]
+
+    def check(question, text, evidence):
+        assert evidence == (docs[1:] if expected else [])
+        return {"relation": "없음", "evidence": None}
+
+    monkeypatch.setattr(judge, "judge_claim", check)
+    item = dict(claim=claim, queries=["q"], docs=docs, enough=False, finding=None)
+    state = dict(weak_points=[{"question": "변화는?"}], current=0, retries=retries, claims=[item], history=[])
+    assert graph.judge_claims(state)["verdict"] == judge.NO_EVIDENCE

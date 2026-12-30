@@ -132,8 +132,9 @@ def retrieve(state: State) -> dict:
 def grade(state: State) -> dict:
     """찾은 글로 주장을 가릴 수 있는지 확인합니다."""
     earlier = [] if state.get("target_id") else _earlier_answers(state)
+    question = state["weak_points"][state["current"]]["question"]
     return {"claims": [c if c["enough"] else
-                       {**c, "enough": judge.has_enough_evidence(c["claim"], c["docs"] + earlier)}
+                       {**c, "enough": judge.has_enough_evidence(c["claim"], c["docs"] + earlier, question=question)}
                        for c in state["claims"]]}
 
 
@@ -144,8 +145,16 @@ def after_grade(state: State) -> str:
 
 
 def rewrite(state: State) -> dict:
-    claims = [c if c["enough"] else {**c, "queries": c["queries"] + [judge.rewrite_query(c["claim"], c["queries"])]}
-              for c in state["claims"]]
+    # 답변 속 틀린 값이나 용어가 모든 재검색을 지배하지 않도록 질문만으로도 한 번 찾는다.
+    question = state["weak_points"][state["current"]]["question"]
+    use_question = settings.main_first and not state.get("target_id") and not state["retries"]
+    claims = []
+    for item in state["claims"]:
+        if not item["enough"]:
+            tried = item["queries"]
+            query = question if use_question and question not in tried else judge.rewrite_query(item["claim"], tried)
+            item = {**item, "queries": [*tried, query]}
+        claims.append(item)
     return {"claims": claims, "retries": state["retries"] + 1}
 
 
@@ -173,7 +182,12 @@ def judge_claims(state: State) -> dict:
             # 지정 문헌에서 충분성 검사가 수치가 다른 반증까지 버리지 않도록 직접 대조한다.
             finding = judge.judge_claim(question, c["claim"], c["docs"], scoped=True)
         else:
-            finding = c["finding"] or judge.judge_claim(question, c["claim"], c["docs"] + earlier if c["enough"] else [])
+            docs = c["docs"] + earlier if c["enough"] else []
+            if not docs and settings.link_tables and state["retries"] == MAX_RETRIES:
+                # 표의 행과 열을 조합해야 하는 수치 주장은 선별 단계가 놓쳐도 마지막에 직접 대조한다.
+                if any(ch.isdigit() for ch in c["claim"]):
+                    docs = [d for d in c["docs"] if d.page_content.count("|") >= 4]
+            finding = c["finding"] or judge.judge_claim(question, c["claim"], docs)
         if not target and not c["finding"]:
             finding = _check_main_paper(question, c["queries"][-1], finding)
         findings.append(finding)

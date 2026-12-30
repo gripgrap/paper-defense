@@ -90,6 +90,8 @@ def number_values(text: str) -> set[float]:
     values, last, last_end = [], None, -1
     for m in _VALUE.finditer(text):
         digits, unit = m.group(1), (m.group(2) or "").lower()
+        # "1점"이나 "5%"는 문서 번호와 달리 한 자리여도 판정의 핵심 수치다.
+        measured = re.match(r"(?:점|%|퍼센트|초|배|토큰)", text[m.end():])
         value = float(digits.replace(",", "")) * _UNITS.get(unit, 1)
         korean = unit in ("천만", "백만", "천", "만", "억")
         # "12만 7천"처럼 큰 단위 뒤에 작은 단위가 바로 이어지면 한 수입니다
@@ -97,7 +99,7 @@ def number_values(text: str) -> set[float]:
             values[-1] += value
             last = (values[-1], _UNITS[unit])
         else:
-            if not unit and "." not in digits and len(digits) < 2:
+            if not unit and not measured and "." not in digits and len(digits) < 2:
                 last = None
                 continue
             values.append(value)
