@@ -37,6 +37,7 @@ def test_printed_page_and_stop_at_references():
     assert [(p.metadata["page"], p.page_content) for p in pages] == [(1, "body")]
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_evidence_is_on_the_expected_printed_page(loaded):
     _, chunks = loaded
@@ -46,12 +47,14 @@ def test_evidence_is_on_the_expected_printed_page(loaded):
         assert pages & set(item["pages"]), item["question"]
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_table_rows_stay_together(loaded):
     _, chunks = loaded
     assert any(c.metadata["page"] == 46 and "| Full | 78.8 |" in c.page_content for c in chunks)
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_chunk_ids_are_unique_and_every_paper_is_indexed(loaded):
     _, chunks = loaded
@@ -60,6 +63,7 @@ def test_chunk_ids_are_unique_and_every_paper_is_indexed(loaded):
     assert {c.metadata["paper_id"] for c in chunks} == {p.id for p in PAPERS}
 
 
+@pytest.mark.integration
 @needs_parsed
 def test_last_page_is_before_the_bibliography(loaded):
     pages, _ = loaded
@@ -73,6 +77,8 @@ def test_quote_is_shown_as_written_in_the_paper():
     assert find_quote("the result-is 80.0 on the test", text) == ""
 
 
+@pytest.mark.integration
+@needs_parsed
 def test_table_split_from_its_caption_keeps_the_table_number(loaded):
     from defense.evidence import to_evidence
     chunk = next(c for c in loaded[1] if c.metadata["paper_id"] == "chen2018" and c.metadata["page"] == 45
@@ -87,3 +93,32 @@ def test_sentence_starting_with_a_table_number_is_not_a_caption():
     doc = Document(text, metadata={"role": "main", "title": "T", "page": 107, "section": "6.2.2", "chunk_id": "x"})
     assert to_evidence(doc, "shows the distribution")["place"] == "6.2.2절"
     assert to_evidence(doc, "Statistics of the dataset")["place"] == "표 6.2"
+
+
+def test_chapter_title_gives_chapter_not_section():
+    from defense.evidence import section_number, to_evidence
+    assert section_number("Chapter 5") == "5장"
+    assert section_number("Chapter 5 shows the results.") == ""
+    text = "Chapter 3\n\nNeural Reading Comprehension Models\n\nIn this chapter, we will cover the models."
+    doc = Document(text, metadata={"role": "main", "title": "T", "page": 26, "section": "2.4", "chunk_id": "x"})
+    assert to_evidence(doc, "we will cover the models")["place"] == "3장"
+    doc = Document("introduce an open-domain system.", metadata={"role": "main", "title": "T", "page": 79,
+                                                                  "section": "5장", "chunk_id": "y"})
+    assert to_evidence(doc, "introduce an open-domain system")["place"] == "5장"
+
+
+@pytest.mark.integration
+@needs_parsed
+def test_places_on_chapter_starts_and_tables(loaded):
+    from defense.evidence import to_evidence
+    _, chunks = loaded
+    main = [c for c in chunks if c.metadata["role"] == "main"]
+
+    def place(page: int, text: str) -> str:
+        chunk = next(c for c in main if c.metadata["page"] == page and text in c.page_content)
+        return to_evidence(chunk, text)["place"]
+
+    assert place(26, "In this chapter, we will cover the essence") == "3장"
+    first = next(c for c in main if c.metadata["page"] == 79)
+    assert to_evidence(first, first.page_content.split("\n\n")[0][:60])["place"] == "5장"
+    assert place(46, "| Full | 78.8 |") == "표 3.5"

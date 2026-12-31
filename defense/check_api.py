@@ -7,7 +7,7 @@ import time
 from langchain_core.documents import Document
 
 from .config import require_api_key, settings
-from .models import get_embeddings, get_llm
+from .models import check_served_model, get_embeddings, get_llm
 from .retrieval import rerank
 
 
@@ -28,6 +28,7 @@ def _rerank() -> str:
 
 def main() -> None:
     require_api_key()
+    check_served_model()
     checks = [
         ("질문·판정", settings.llm_model, lambda: _chat(settings.llm_model)),
         ("모순 재확인", settings.check_model, lambda: _chat(settings.check_model)),

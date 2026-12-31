@@ -6,6 +6,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+# 터미널에서 지정한 시연 모드는 .env 기본값보다 우선합니다.
+_rehearsal = os.getenv("DEFENSE_REHEARSAL")
 load_dotenv(PROJECT_DIR / ".env", override=True)
 
 
@@ -17,7 +19,7 @@ class Settings:
     llm_base_url: str = os.getenv("RNGD_LLM_BASE_URL", "")
     llm_api_key: str = os.getenv("RNGD_LLM_API_KEY", "")
     llm_model: str = os.getenv("RNGD_MODEL", "furiosa-ai/gpt-oss-120b")
-    check_model: str = os.getenv("RNGD_CHECK_MODEL", "furiosa-ai/EXAONE-4.5-33B-FP8")
+    check_model: str = os.getenv("RNGD_CHECK_MODEL", "furiosa-ai/gemma-4-31B-it-FP8-block")
     embedding_model: str = "furiosa-ai/Qwen3-Embedding-8B"
     reranker_model: str = "furiosa-ai/Qwen3-Reranker-8B"
 
@@ -26,6 +28,11 @@ class Settings:
     parsed_dir: Path = PROJECT_DIR / "data" / "parsed"      # Docling으로 읽은 결과
     chroma_dir: Path = PROJECT_DIR / "chroma_db"
     collection_name: str = "paper_defense"
+
+    rehearsal: bool = (_rehearsal if _rehearsal is not None else os.getenv("DEFENSE_REHEARSAL")) == "1"
+    source_scope: bool = os.getenv("DEFENSE_SOURCE_SCOPE") == "1"
+    link_tables: bool = os.getenv("DEFENSE_LINK_TABLES") == "1"
+    main_first: bool = os.getenv("DEFENSE_MAIN_FIRST") == "1"
 
     chunk_size: int = 1200     # 글자 수
     chunk_overlap: int = 150

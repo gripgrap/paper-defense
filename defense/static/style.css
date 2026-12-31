@@ -1,81 +1,206 @@
+:root{
+  --ink:#16202B;--muted:#52606D;--line:#D5DBE2;--frame:#BCC5CF;--field:#8896A5;--panel:#F4F6F8;
+  --accent:#1F4E8C;--accent-dark:#163A69;--bad:#A63D1F;--bad-tint:#F8DDD3;--good-tint:#D9E6F5;
+  --ref:#6A4A00;--page:#C3CBD4;--focus:#B45309;
+}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;min-height:100vh;background:#F3F5F8;color:#16202B;font:16px/1.6 'IBM Plex Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-a{color:#1F4E8C}a:hover{color:#163A69}
-:is(button,a,textarea):focus-visible{outline:3px solid #E08A3C;outline-offset:2px}
-h1,h2,h3,p,ul,ol{margin:0}
-h1{font-size:34px;line-height:1.3;font-weight:700}
-h2,h3{font-size:20px}
-.muted{color:#46525F}
-.small{font-size:14px;color:#46525F}
-.lead{font-size:17px;color:#46525F}
-.strong{font-weight:600}
+html{color-scheme:light}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#FFF;color:var(--ink);font:17px/1.6 'IBM Plex Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+::selection{background:var(--good-tint)}
+a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent-dark)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0}
+h1{font-size:46px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;text-wrap:balance}
+summary{cursor:pointer;width:fit-content}
+.label{font-size:15px;color:var(--muted)}
+.muted{color:var(--muted)}
+.say{font-size:19px;white-space:pre-wrap}
+.icon{flex:none;width:18px;height:18px}
 
-header{background:#FFF;border-bottom:1px solid #D5DBE2}
-.bar{max-width:1160px;margin:0 auto;padding:12px 24px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
-.brand{font-size:18px;font-weight:700}
-nav{display:flex;flex-wrap:wrap;gap:4px}
-nav a{display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:6px;text-decoration:none;color:#46525F}
-nav a[aria-current]{background:#16202B;color:#FFF;font-weight:600}
-main{max-width:1160px;margin:0 auto;padding:40px 24px 56px;display:flex;flex-direction:column;gap:28px}
+/* 머리 줄 */
+header{border-bottom:1px solid var(--line);padding:0 40px;min-height:72px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 32px}
+.brand{font-size:19px;font-weight:700;color:inherit;text-decoration:none}
+.progress{display:flex;align-items:center;gap:16px;font-weight:600}
+.steps{display:flex;gap:6px}
+.steps span{width:44px;height:5px;background:var(--line)}
+.steps .done{background:var(--ink)}
+.steps .now{background:var(--accent)}
 
-.stack{display:flex;flex-direction:column;gap:8px}
-.row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
-.card{background:#FFF;border:1px solid #D5DBE2;border-radius:8px;padding:24px;min-width:0}
-.primary,.secondary{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border-radius:6px;font:inherit;cursor:pointer;text-decoration:none}
-.primary{padding:0 24px;border:0;background:#1F4E8C;color:#FFF;font-weight:600}
+/* 버튼 */
+.primary,.secondary{display:inline-flex;align-items:center;justify-content:center;min-height:54px;border-radius:4px;font:inherit;font-size:17px;text-decoration:none;cursor:pointer;transition:filter .15s ease-out}
+.primary{padding:0 28px;border:1px solid var(--accent);background:var(--accent);color:#FFF;font-weight:600}
 a.primary:hover{color:#FFF}
-.secondary{padding:0 18px;border:1px solid #8896A5;background:#FFF;color:#16202B}
-button:disabled{opacity:.55;cursor:default}
-.notice{background:#FDEFE4;border-radius:8px;padding:16px 20px;color:#6B2C0A}
+.secondary{padding:0 22px;border:1px solid var(--field);background:#FFF;color:var(--ink)}
+:is(.primary,.secondary):hover{filter:brightness(.92)}
+:is(.primary,.secondary):active{filter:brightness(.84)}
+button:disabled{opacity:.55;cursor:default;filter:none}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.spread{justify-content:space-between;align-items:center}
 
-/* 준비 */
-.papers{display:flex;flex-wrap:wrap;gap:24px;align-items:stretch}
-.papers .card{flex:1 1 380px;display:flex;flex-direction:column;gap:16px}
-.drop{flex:1;border:2px dashed #8896A5;border-radius:8px;padding:28px 20px;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center}
-.drop .title{font-size:20px;font-weight:600}
-.plain{list-style:none;padding:0}
-.references li{display:flex;gap:12px;justify-content:space-between;padding:10px 0;border-top:1px solid #E3E8ED}
-.references li span:last-child{color:#46525F;white-space:nowrap}
-.references+button{align-self:flex-start}
+/* 오류 */
+.alert{border:1px solid var(--bad);border-radius:4px;padding:18px 22px;display:flex;gap:12px;color:var(--ink)}
+.alert .icon{margin-top:5px;color:var(--bad)}
+.alert strong{display:block;color:var(--bad)}
 
-/* 심문 */
-.interview{gap:20px;padding-top:28px}
-.interview h1{font-size:28px;line-height:1.4}
-.columns{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-.chat{flex:3 1 460px;display:flex;flex-direction:column;gap:16px}
-.turn{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.turn.me{align-items:flex-end}
-.bubble{max-width:88%;padding:12px 16px;border-radius:8px;background:#ECEFF3;font-size:17px;white-space:pre-wrap}
-.me .bubble{background:#1F4E8C;color:#FFF}
-.verdict{min-height:44px;padding:0 14px;border-radius:6px;border:1px solid;font:inherit;font-weight:600;cursor:pointer}
-.composer{border-top:1px solid #D5DBE2;padding-top:16px;display:flex;flex-direction:column;gap:10px}
-.composer .row{justify-content:space-between}
-textarea{width:100%;padding:12px;border:1px solid #8896A5;border-radius:6px;font:inherit;color:#16202B;resize:vertical}
-.evidence{flex:2 1 320px;display:flex;flex-direction:column;gap:16px}
-.head{font-size:24px;font-weight:700}
-.quote{background:#F3F5F8;border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:8px}
-.quote div:last-child{font-size:17px}
-.trace{padding-left:22px;color:#35414D}
+/* 시작 */
+.start{flex:1;display:flex;align-items:center;padding:48px 40px}
+.start-inner{width:100%;max-width:1120px;margin:0 auto;display:flex;flex-wrap:wrap;gap:48px 88px;align-items:center}
+.cover{flex:0 1 400px;background:var(--panel);padding:44px}
+.cover img{display:block;width:100%;height:auto;border:1px solid var(--frame);background:#FFF}
+.cover-empty{aspect-ratio:841/1059;border:1px solid var(--frame);background:#FFF;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
+.intro{flex:1 1 460px;min-width:0;display:flex;flex-direction:column}
+.lead{margin-top:16px;font-size:19px;color:var(--muted);text-wrap:pretty}
+.facts{margin-top:36px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 28px;border-top:1px solid var(--line);padding-top:24px}
+.facts dt{color:var(--muted)}
+.facts .title{font-weight:500}
+.facts summary{font-weight:500}
+.facts ul{margin-top:8px;padding-left:18px;font-size:16px;color:var(--muted)}
+.intro .actions{margin-top:36px}
+.intro .alert{margin-top:24px}
+dialog{width:min(560px,calc(100% - 32px));border:0;border-radius:4px;padding:36px;color:var(--ink)}
+dialog::backdrop{background:rgba(22,32,43,.5)}
+dialog form{display:flex;flex-direction:column;gap:22px}
+dialog h2{font-size:24px;line-height:1.4}
+dialog label{display:flex;flex-direction:column;gap:8px;font-weight:600}
+dialog input{font:inherit;font-weight:400;font-size:16px;min-height:44px}
+dialog p{font-size:16px;color:var(--muted)}
+dialog .actions{justify-content:flex-end}
 
-/* 판정 색 */
-.v-bad{color:#8F3208;background:#FDEFE4}
-.v-ref{color:#6A4A00;background:#FBF1D6}
-.v-none{color:#46525F;background:#ECEFF3}
-.v-ok{color:#163A69;background:#DFE9F5}
-.head[class*=v-]{background:none}
+/* 심문: 처음 답할 때는 질문 하나에 집중합니다 */
+.stage{flex:1;display:flex;flex-wrap:wrap;align-items:stretch}
+.chat{flex:1 1 580px;min-width:0;padding:44px 56px 44px 40px;display:flex;flex-direction:column;gap:28px}
+.chat h1{font-size:32px;line-height:1.4;letter-spacing:-0.01em}
+.stage.focus .chat{flex:none;width:100%;max-width:960px;margin:0 auto;padding:48px 24px;justify-content:center;gap:40px}
+.stage.focus .chat h1{font-size:46px;line-height:1.35;letter-spacing:-0.02em}
+.talk,.turns{display:flex;flex-direction:column;gap:28px}
+.stage.focus .talk{gap:40px}
+.turns:empty{display:none}
+.verdict{margin-top:4px;min-height:44px;padding:0;border:0;background:none;font:inherit;font-size:16px;font-weight:700;display:inline-flex;align-items:center;gap:8px;cursor:pointer;text-underline-offset:4px}
+.verdict:hover{text-decoration:underline}
+.verdict[aria-pressed="true"]{text-decoration:underline;text-decoration-thickness:2px;background:var(--panel)}
+.checking{background:var(--panel);padding:22px 24px}
+.checking strong{display:block;font-weight:600}
+.checking .label{font-size:16px}
+.track{height:5px;margin-top:16px;background:var(--line);overflow:hidden}
+.track div{width:33.4%;height:5px;background:var(--accent);animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+@media (prefers-reduced-motion:reduce){.track div{animation:none;margin-left:33%}}
+.bottom{margin-top:auto;border-top:1px solid var(--line);padding-top:24px}
+.stage.focus .bottom{margin-top:0;border:0;padding:0}
+.bottom:not(:has(> :not([hidden]))){display:none}
+.composer{display:flex;flex-direction:column;gap:12px}
+.composer label{font-weight:600}
+.hint{font-size:16px;color:var(--muted)}
+textarea{width:100%;padding:18px 20px;border:1px solid var(--field);border-radius:4px;font:inherit;font-size:19px;line-height:1.6;color:var(--ink);resize:vertical;caret-color:var(--accent)}
 
-/* 진단 보고서 */
-.items{display:flex;flex-direction:column;gap:16px}
-.item{display:flex;flex-wrap:wrap;gap:16px 28px}
-.item>div{min-width:0;display:flex;flex-direction:column;gap:4px}
-.item>div:nth-child(1){flex:1 1 180px;gap:8px;align-items:flex-start}
-.item>div:nth-child(2){flex:2 1 280px}
-.item>div:nth-child(3){flex:3 1 340px}
-.tag{padding:4px 10px;border-radius:4px;font-weight:600}
-.place{margin-top:8px}
-.advice{font-size:18px;line-height:1.55}
-.correct li{display:flex;flex-wrap:wrap;gap:4px 24px;padding:12px 0;border-top:1px solid #E3E8ED}
-.correct li strong{flex:1 1 140px}
-.correct li span{flex:4 1 360px;min-width:0}
-.correct li span:last-child{flex:1 1 140px;color:#46525F}
+/* 근거 */
+.evidence{flex:1 1 440px;min-width:0;background:var(--panel);padding:44px 40px;display:flex;flex-direction:column;gap:20px}
+.evidence>*{flex-shrink:0}
+.head{display:flex;align-items:center;gap:10px;font-size:24px;line-height:1.4;font-weight:700;text-wrap:balance}
+.v-bad{color:var(--bad)}
+.v-ref{color:var(--ref)}
+.v-ok{color:var(--accent)}
+.source-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding-bottom:8px}
+.source-row strong{font-weight:600}
+.source-row a{font-size:16px}
+.page-image{display:block;width:100%;height:auto;border:1px solid var(--frame);background:#FFF}
+.quote-text{border:1px solid var(--frame);background:#FFF;padding:16px 20px;font-size:17px}
+.page-scroll{height:352px;overflow-y:scroll;border:1px solid var(--frame);background:#FFF}
+.page-scroll .page-image{border:0}
+/* 넘겨 볼 수 있다는 것을 알 수 있게 스크롤 막대를 늘 보입니다 */
+.page-scroll::-webkit-scrollbar{width:12px}
+.page-scroll::-webkit-scrollbar-track{background:var(--panel)}
+.page-scroll::-webkit-scrollbar-thumb{background:var(--field);border:3px solid var(--panel);border-radius:6px}
+.steps-taken summary{font-size:16px;color:var(--muted);line-height:44px}
+.steps-taken ol{margin-top:4px;padding-left:22px;font-size:16px;color:var(--muted)}
+.claim{font-size:15px;color:var(--muted)}
+.prepare{border-top:1px solid var(--frame);padding-top:20px}
+.prepare strong{font-weight:600}
+.prepare ul{margin-top:6px;padding-left:20px}
+.empty-state{flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:24px;width:100%;max-width:960px;margin:0 auto;padding:48px 24px}
+
+/* 결과 */
+.result{width:100%;max-width:1168px;margin:0 auto;padding:56px 24px 80px}
+.hero{display:flex;flex-wrap:wrap;gap:36px 64px;align-items:center}
+.hero>div{flex:1 1 420px;min-width:0}
+.hero .lead{margin-top:14px}
+.hero .actions{margin-top:28px}
+.hero .alert{margin-top:24px}
+.reread{flex:1 1 480px;min-width:0;background:var(--panel);padding:26px 30px}
+.reread h2{font-size:18px;font-weight:600}
+.pages{position:relative;height:28px;margin-top:14px;background:#d5dae1}
+.pages span{position:absolute;top:0;bottom:0;width:5px;transform:translateX(-50%)}
+.page-ends{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:var(--muted)}
+.marks{display:flex;flex-wrap:wrap;gap:16px 12px;margin-top:16px}
+.marks div{flex:1 1 0;min-width:84px;border-top:3px solid;padding-top:8px;text-align:left}
+.marks strong{display:block;font-size:20px;font-weight:700;line-height:1.3}
+.marks .label{display:block;font-size:14px;color:inherit}
+.groups{display:flex;flex-wrap:wrap;gap:28px;margin-top:56px}
+.group{min-width:0;flex-basis:150px}
+.group-head{display:flex;align-items:baseline;gap:8px;font-weight:700;padding-bottom:10px}
+.group-head span{font-size:26px;line-height:1}
+.group ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:16px 6px}
+.group li{flex:1 1 150px;min-width:0;border-top:10px solid;padding-top:12px}
+.group li.double{border-top-style:double}
+.group .topic{font-weight:600;line-height:1.4}
+.g-bad{color:var(--bad)}.g-bad li{border-color:var(--bad)}
+.g-ok{color:var(--accent)}.g-ok li{border-color:var(--accent)}
+.g-first{color:var(--muted)}.g-first li{border-color:var(--field)}
+.group li>*{color:var(--ink)}
+.group li .label{color:var(--muted)}
+.section{margin-top:64px}
+.section>h2{margin-bottom:20px;font-size:28px;line-height:1.4}
+.items{list-style:none;padding:0}
+.item{border-top:1px solid var(--line);padding:32px 0 36px}
+.item-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 24px}
+.item-head h3{font-size:24px;line-height:1.4;text-wrap:balance}
+.tag{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.two{display:flex;flex-wrap:wrap;gap:20px 40px;margin-top:18px}
+.two>div{flex:1 1 380px;min-width:0}
+.two .source-row{font-size:15px;color:var(--muted);padding-bottom:6px}
+.two .source-row strong{font-weight:400}
+.advice{margin-top:20px;background:var(--panel);padding:18px 22px}
+.advice strong{display:block;font-weight:600}
+.advice .label{margin-top:12px}
+.advice .points{margin-top:4px;padding-left:22px}
+.advice .note{margin-top:8px}
+.advice .source{margin-top:4px;font-size:15px;line-height:1.5;color:var(--muted)}
+.advice .frame{margin-top:4px}
+.advice .blank{background:var(--good-tint);color:var(--accent);font-weight:600;padding:1px 4px;border-radius:4px}
+.folder{border-top:1px solid var(--line)}
+.folder:last-of-type{border-bottom:1px solid var(--line)}
+.folder>summary{padding:28px 0;font-size:22px;font-weight:700;line-height:1.4}
+.folder .item{border-top:0;padding-top:0}
+.folder .item+.item{border-top:1px solid var(--line);padding-top:32px}
+.folder h3{font-size:19px;line-height:1.5;text-wrap:balance}
+.folder .tag{font-size:16px}
+.note{margin-top:12px;font-size:16px;color:var(--muted)}
+
+/* 넓은 화면에서는 화면 높이에 맞추고 대화와 근거를 따로 스크롤해서, 답변 칸과 버튼이 늘 보이게 합니다 */
+/* 심문 화면은 창 높이에 맞춥니다. 버튼 줄은 늘 창 안 아래에 두고, 대화와 근거는 칸 안에서만 스크롤합니다.
+   줄바꿈하는 flex는 줄 높이가 가장 긴 칸을 따라가서 높이를 묶지 못하므로 grid로 나눕니다.
+   왼쪽 폭 50%+70px은 예전 flex(580px:440px, 남는 폭은 반씩)와 같은 비율입니다 */
+@media (min-width:901px){
+  html.interview,html.interview body{height:100%;overflow:hidden}
+  html.interview body{min-height:0}
+  html.interview header{flex:none}
+  .stage{flex:1 1 0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,calc(50% + 70px)) minmax(0,1fr)}
+  .stage.focus{grid-template-columns:minmax(0,1fr)}
+  .chat{min-height:0}
+  .talk{flex:1 1 0;min-height:0;overflow-y:auto;margin:-6px;padding:6px}
+  .stage.focus .talk{flex:0 1 auto}
+  .bottom{flex:none}
+  .evidence{min-height:0;overflow-y:auto}
+}
+@media (max-width:640px){
+  header{padding:12px 16px}
+  .steps span{width:24px}
+  h1,.stage.focus .chat h1{font-size:32px}
+  .start{padding:32px 16px}
+  .cover{flex:none;width:min(260px,100%);padding:20px}
+  .chat,.stage.focus .chat{padding:32px 16px}
+  .evidence{padding:32px 16px}
+  .result{padding:40px 16px 64px}
+  .item-head h3{font-size:21px}
+}

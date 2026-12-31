@@ -39,8 +39,8 @@ class Library:
         return {
             "state": "indexing" if self.indexing else "ready" if ready else "empty",
             "error": self.error,
-            "papers": [{"title": p.title, "role": p.role, "label": p.label, "pages": len(pages.get(p.id, ()))}
-                       for p in papers],
+            "papers": [{"id": p.id, "title": p.title, "role": p.role, "label": p.label, "url": p.url,
+                        "page_offset": p.page_offset, "pages": len(pages.get(p.id, ()))} for p in papers],
         }
 
     def replace(self, main: tuple[str, bytes] | None, references: list[tuple[str, bytes]]) -> None:

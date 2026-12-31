@@ -6,50 +6,47 @@
 <title>준비 - 논문 디펜스 심문관</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261230-2">
 </head>
 <body>
 <header>
-  <div class="bar">
-    <div class="brand">논문 디펜스 심문관</div>
-    <nav aria-label="화면 이동">
-      <a href="index.html" aria-current="page">준비</a>
-      <a href="interview.html">심문</a>
-      <a href="report.html">진단 보고서</a>
-    </nav>
-  </div>
+  <a class="brand" href="index.html">논문 디펜스 심문관</a>
+  <span class="muted">질문 5개, 채팅으로 진행</span>
 </header>
-<main>
-  <div class="stack">
-    <h1>심사받을 논문을 올려 주세요</h1>
-    <p class="lead">공통 질문 3개와 논문의 약점을 찾은 질문 2개를 묻습니다. 답변이 논문과 어긋나면 쪽수를 대며 다시 묻습니다.</p>
-  </div>
-  <div class="papers">
-    <section class="card">
-      <h2>내 논문 <span class="muted" style="font-weight:400">1편</span></h2>
-      <div class="drop">
-        <div class="title" id="main-title"></div>
-        <div class="muted" id="main-pages" aria-live="polite"></div>
-        <button type="button" class="secondary" id="change-main">다른 PDF로 바꾸기</button>
-        <input type="file" id="main-file" accept="application/pdf" hidden>
+<main class="start">
+  <div class="start-inner">
+    <div class="cover" id="cover"><div class="cover-empty" id="cover-empty">표지를 불러오는 중입니다.</div></div>
+    <div class="intro">
+      <h1>이 논문으로 심사를 연습합니다</h1>
+      <p class="lead">답변이 논문과 어긋나면 근거 문장과 쪽수를 보여 주며 다시 묻습니다.</p>
+      <dl class="facts">
+        <dt>내 논문</dt>
+        <dd><div class="title" id="main-title"></div><div id="main-pages" aria-live="polite"></div></dd>
+        <dt>참고문헌</dt>
+        <dd><details><summary id="reference-count"></summary><ul id="references"></ul></details></dd>
+      </dl>
+      <div class="actions">
+        <button type="button" class="primary" id="start" disabled>모의 심사 시작</button>
+        <button type="button" class="secondary" id="change">논문 변경</button>
       </div>
-    </section>
-    <section class="card">
-      <h2>참고문헌 <span class="muted" style="font-weight:400">5편까지</span></h2>
-      <p class="muted" id="reference-note"></p>
-      <ul class="plain references" id="references"></ul>
-      <button type="button" class="secondary" id="change-references">참고문헌 바꾸기</button>
-      <input type="file" id="reference-files" accept="application/pdf" multiple hidden>
-    </section>
-  </div>
-  <div class="notice"><strong>공개된 논문만 올려 주세요.</strong> 올린 내용은 수업용 NPU 서버로 전송됩니다.</div>
-  <div class="notice" id="error" role="alert" hidden></div>
-  <div class="row">
-    <button type="button" class="primary" id="start" disabled>질문 5개로 심문 시작</button>
-    <span class="muted">음성은 쓰지 않고 채팅으로 진행합니다.</span>
+      <div class="alert" id="error" role="alert" hidden></div>
+    </div>
   </div>
 </main>
-<script src="common.js"></script>
-<script src="prepare.js"></script>
+<dialog id="papers-dialog" aria-labelledby="papers-title">
+  <form method="dialog" id="papers-form">
+    <h2 id="papers-title">논문 변경</h2>
+    <label>내 논문 PDF 1편<input type="file" id="main-file" accept="application/pdf"></label>
+    <label>참고문헌 PDF 2~5편<input type="file" id="reference-files" accept="application/pdf" multiple></label>
+    <p>공개된 논문만 올려 주세요. 올린 내용은 수업용 NPU 서버로 전송됩니다.</p>
+    <div class="alert" id="upload-error" role="alert" hidden></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="cancel">취소</button>
+      <button type="submit" class="primary" id="replace" disabled>이 논문으로 바꾸기</button>
+    </div>
+  </form>
+</dialog>
+<script src="common.js?v=20261230-2"></script>
+<script src="prepare.js?v=20261230-2"></script>
 </body>
 </html>

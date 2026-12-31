@@ -2,6 +2,7 @@
 
 실행: uv run python -m defense.eval_answers               (우리 방식)
       uv run python -m defense.eval_answers --limit 1     (문제 하나만 먼저 돌려 보기)
+      uv run python -m defense.eval_answers --fast        (단순한 단계만 짧게 생각하기)
       uv run python -m defense.eval_answers --same-docs   (비교군과 같은 문서 3편에서만 찾기)
       uv run python -m defense.eval_answers --baseline    (비교군: 논문을 통째로 넣은 LLM 한 번)
 """
@@ -18,13 +19,13 @@ from langchain_core.prompts import ChatPromptTemplate
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from . import graph, judge
+from . import graph, judge, llm
 from .config import PROJECT_DIR, require_api_key, settings
 from .evidence import find_quote
 from .graph import build_graph, run_config
 from .ingest import load_all
 from .llm import LOG_PATH, call_json
-from .models import get_vector_store
+from .models import check_served_model, get_vector_store
 
 ITEMS_PATH = PROJECT_DIR / "data" / "eval_answers.json"
 LOGS_DIR = PROJECT_DIR / "logs"
@@ -42,6 +43,9 @@ def ask_ours(item: dict) -> dict:
         if "record" in update:
             turn = update["record"]["turns"][-1]
             break
+    # 질문에 답하지 않은 경우를 논문에서 근거를 찾지 못한 정답으로 세지 않는다.
+    if turn.get("no_claim") or turn.get("vague"):
+        return {"verdict": "모호" if turn.get("vague") else "무응답", "reason": turn["note"], "evidence": []}
     # 판정을 정한 근거를 모두 봅니다
     relation = {judge.SUPPORTED: "일치", judge.NO_EVIDENCE: ""}.get(turn["verdict"], "어긋남")
     findings = [f for f in turn["findings"] if f["relation"] == relation]
@@ -168,12 +172,18 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true", help="논문을 통째로 넣은 LLM을 잽니다")
     parser.add_argument("--same-docs", action="store_true", help="비교군과 같은 문서 3편에서만 찾습니다")
+    parser.add_argument("--fast", action="store_true", help="주장 추출과 검색어 바꾸기를 짧게 처리합니다. RNGD_FAST_EVIDENCE=1이면 근거 확인도 포함합니다")
     parser.add_argument("--limit", type=int, help="앞에서부터 몇 문제만 풉니다")
     args = parser.parse_args()
+    if args.fast and args.baseline:
+        parser.error("--fast는 우리 방식에만 쓸 수 있습니다.")
+    llm.fast_mode = args.fast
     require_api_key()
+    check_served_model()
     if args.same_docs:
         graph.RETRY_ROLES = graph.FIRST_ROLES
     method = "baseline" if args.baseline else "ours-3papers" if args.same_docs else "ours"
+    method += "-fast" if args.fast else ""
 
     items = json.loads(ITEMS_PATH.read_text(encoding="utf-8"))[:args.limit]
     pages, _ = load_all()
