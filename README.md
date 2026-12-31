@@ -142,7 +142,7 @@ uv run python -m defense.check_flow
 | [analysis](analysis/README.md) | 실행 로그에서 실패 문항을 찾고 결과를 비교하는 방법 |
 | [tests](tests/README.md) | 변경한 기능에 맞는 테스트와 실행 조건 |
 | [docs](docs/README.md) · [tasks](tasks/README.md) | 실험 기록, 초기 요구사항과 작업 계획 |
-| [.github](.github/README.md) | PR 양식과 자동 검사 |
+| [.github](.github/CONTRIBUTING-CI.md) | PR 양식과 자동 검사 |
 
 ## 코드 작성 전 확인할 것
 
