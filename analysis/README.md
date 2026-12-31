@@ -1,5 +1,16 @@
 # 7.4 평가 결과 비교
 
+기존 평가 CSV를 읽어 조건별 정확도와 응답 시간을 비교한다. 모델을 다시 호출하지 않는다.
+
+| 파일 | 역할 |
+|---|---|
+| [results.py](results.py) | CSV 읽기, 비교 가능한 문항인지 확인, 지표 집계 |
+| [report.py](report.py) | 두 실행 이상의 결과를 비교하는 HTML 보고서 생성 |
+| [archive.py](archive.py) | 12월 28~29일 평가 기록과 모델 호출 로그 연결 |
+| [archive.html](archive.html) | 공유 기록 분석 화면의 표와 그래프를 구성하는 템플릿 |
+
+일반 비교는 `analysis.report`를 사용한다. 아래 당시 기록을 재현하려면 별도로 공유한 ZIP이 필요하다. 이 도구의 잘못된 추궁 집계는 일치 답변을 모순으로 본 경우만 센다. 참고문헌 차이까지 포함한 [40문항 평가](../README.md#검증-결과)와 집계 범위가 다르다.
+
 ## 12월 29일 공유 기록 재현
 
 프로젝트 루트에서 아래 명령으로 당시의 [실험 분석](archive.py)을 재현한다.
@@ -48,3 +59,5 @@ uv run python -m analysis.archive 평가기록.zip --afternoon eval_20b.zip --ou
 ```
 
 두 원본 ZIP을 로컬에서만 읽는다. models.csv는 14:26 직접 서빙 1회와 10:09·10:38·10:43 Endpoint Low 3회 비교다. 오류는 오답으로 포함하고 정상 평균에서만 제외한다. comparison.csv와 steps.csv는 기존 120B 교대 4회만 사용한다. items.csv의 진단은 호출 순서와 해당 기록에 대한 수동 원문 검토를 결합했다. 판정 미진입만으로 검색 실패를 확정할 수 없다. --afternoon을 생략하면 기존 8회만 표시한다.
+
+[`__init__.py`](__init__.py)는 analysis를 Python 패키지로 정의한다.

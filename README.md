@@ -133,17 +133,22 @@ uv run python -m defense.check_flow
 
 [분석 도구 사용법](analysis/README.md)에서 문항별 CSV 비교와 12월 29일 호출 기록 분석 방법을 확인할 수 있습니다. 로컬에서 HTML 보고서를 생성하며 모델을 다시 호출하지 않습니다. 파일명이 같은 `ours-fast`도 커밋에 따라 근거 확인 설정이 다르므로 비교 전 로그를 확인하세요.
 
+## 저장소 안내
+
+| 위치 | 먼저 확인할 내용 |
+|---|---|
+| [defense](defense/README.md) | PDF 준비, 검색과 판정, 브라우저 화면, 보고서 생성 |
+| [data](data/README.md) | 평가 입력과 정답 쪽수의 기준 |
+| [analysis](analysis/README.md) | 실행 로그에서 실패 문항을 찾고 결과를 비교하는 방법 |
+| [tests](tests/README.md) | 변경한 기능에 맞는 테스트와 실행 조건 |
+| [docs](docs/README.md) · [tasks](tasks/README.md) | 실험 기록, 초기 요구사항과 작업 계획 |
+| [.github](.github/README.md) | PR 양식과 자동 검사 |
+
 ## 코드 작성 전 확인할 것
 
 1. [협업 규칙](CONTRIBUTING.md)에서 브랜치, [이름과 주석 규칙](CONTRIBUTING.md#코드-작성과-이름-규칙)을 읽습니다. AI와 작업할 때는 [공통 지침](AGENTS.md)도 확인합니다.
 2. [진행 현황](docs/STATUS.md)과 [작업 목록](tasks/tasks-prd-논문디펜스심문관.md)에서 하위 작업 하나를 고르고 팀에 작업 번호와 수정할 파일을 공유합니다.
 3. 아래 안내에서 담당 파일과 관련 테스트를 찾고 최신 `develop`에서 `Feat/기능명` 브랜치를 만듭니다.
-
-| 바꾸려는 부분 | 먼저 볼 문서 |
-|---|---|
-| 화면, API, 검색, 판정, 모델 연결 | [서비스 파일 안내](defense/README.md) |
-| 평가 문항, 정답 쪽수, 논문 데이터 | [데이터 안내](data/README.md) |
-| 변경 검증, PDF 통합 테스트 | [테스트 안내](tests/README.md) |
 
 ## 자동 검사와 팀 협업
 
@@ -152,6 +157,8 @@ uv run python -m defense.check_flow
 develop·main 대상 PR과 두 브랜치의 push에서 Windows, Python 3.12 환경으로 의존성 잠금 파일, Python 문법, 평가 JSON과 단위 테스트를 검사합니다. 로컬에서는 `uv run --locked pytest -q -m "not integration" --strict-markers`로 재현합니다. PDF 통합 테스트는 위 논문 준비 절차에서 실행합니다. CI에서는 실제 NPU를 호출하거나 배포하지 않습니다.
 
 **제출 단계의 기본 브랜치는 `main`입니다.** 복제 시 검증한 제출본을 받습니다. 개발을 계속할 때는 `develop`에서 분기하고 기능 PR의 대상을 명시적으로 `develop`으로 선택하세요.
+
+제출 기간에는 개발 과정을 확인할 수 있도록 일부 기능 브랜치를 보관합니다. 제출 코드는 `main`에서, 변경 내용은 [병합된 PR](https://github.com/gripgrap/paper-defense/pulls?q=is%3Apr+is%3Amerged)에서 확인하세요.
 
 | 브랜치 | 역할 |
 |---|---|
