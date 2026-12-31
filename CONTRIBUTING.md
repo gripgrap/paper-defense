@@ -10,7 +10,9 @@
 |---|---|---|
 | main | 기본 브랜치 · 시연 및 제출 버전 | 형상관리 담당자가 develop에서 PR을 열고 전체 흐름 확인 후 merge commit으로 병합 |
 | develop | 기능 통합 | 작업 PR에 작성자 외 1명이 확인하고 테스트를 통과하면 병합 |
-| Feat/기능명 | 작은 작업 하나 | 최신 develop에서 만들고 develop으로 PR 후 삭제 |
+| Feat/기능명 | 작은 작업 하나 | 최신 develop에서 분기하고 develop으로 PR. 병합 후 삭제가 원칙 |
+
+**제출 기간의 예외** — 평가자가 기능별 변경을 찾아볼 수 있도록 기존 작업 브랜치 일부를 보관한다. 브랜치의 끝 커밋은 병합 시점과 다를 수 있다. 실제 반영 범위는 [병합된 PR](https://github.com/gripgrap/paper-defense/pulls?q=is%3Apr+is%3Amerged)과 main을 기준으로 확인한다.
 
 초기 등록 이후 main과 develop 직접 push, 강제 push 금지. 브랜치 이름은 대소문자를 지켜 `Feat/eval-goldset`, `Feat/npu-probe`, `Feat/evidence-panel`처럼 쓴다. 보호 설정이 가능한 요금제에서는 두 브랜치에 PR 필수, 승인 1명, 강제 push 및 삭제 금지를 설정한다. 무료 비공개 저장소에서는 팀이 PR 기록으로 확인한다.
 
